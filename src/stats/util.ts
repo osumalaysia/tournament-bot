@@ -23,7 +23,7 @@ const formatRange = (
 ): string =>
   `${columnToLetter(x)}${y + 1}:${columnToLetter(x + width - 1)}${y + height}`;
 
-export const loadY = async (
+export const loadRowsUntilBlank = async (
   sheet: GoogleSpreadsheetWorksheet,
   x: number,
   y: number,
@@ -54,14 +54,14 @@ export const loadY = async (
   }
 };
 
-export const putXY = async (
+export const writeColumnsAt = async (
   sheet: GoogleSpreadsheetWorksheet,
   x: number,
   y: number,
-  ...data: CellValue[][]
+  ...columns: CellValue[][]
 ): Promise<void> => {
-  const xSize = data.length;
-  const ySize = data.reduce(
+  const xSize = columns.length;
+  const ySize = columns.reduce(
     (max, col) => (col.length > max ? col.length : max),
     0,
   );
@@ -69,7 +69,7 @@ export const putXY = async (
 
   await sheet.loadCells(formatRange(x, y, xSize, ySize));
 
-  data.forEach((column, xIndex) => {
+  columns.forEach((column, xIndex) => {
     const xOffset = x + xIndex;
     column.forEach((value, yIndex) => {
       try {
@@ -113,18 +113,6 @@ const appendDataRow = (
   });
 };
 
-/**
- * Build a Unicode box-drawing table from column arrays.
- *
- * ```
- * ┌──────┬───────┐
- * │ Name │ Score │
- * ├──────┼───────┤
- * │ Foo  │ 1000  │
- * │ Bar  │ 2000  │
- * └──────┴───────┘
- * ```
- */
 export const buildTable = (...columns: string[][]): string => {
   const maxWidths = columns.map((col) =>
     col.reduce((max, str) => (max > str.length ? max : str.length), 0),

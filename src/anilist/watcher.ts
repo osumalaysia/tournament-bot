@@ -67,7 +67,7 @@ function formatEpisodeProgress(progress: string | null, totalEpisodes: number | 
   }
 
   const singleMatch = progress?.match(/(\d+)\s*$/);
-  const episode = singleMatch ? singleMatch[1]! : "?";
+  const episode = singleMatch?.[1] ?? "?";
   return `episode ${episode}${totalSuffix}`;
 }
 

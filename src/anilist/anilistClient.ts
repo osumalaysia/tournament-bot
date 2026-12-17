@@ -102,17 +102,17 @@ function sleep(ms: number): Promise<void> {
 }
 
 export async function resolveUserId(username: string): Promise<number> {
-  const data = await request<AniListUserResponse>(USER_QUERY, { name: username });
-  if (!data.User) {
+  const userResponse = await request<AniListUserResponse>(USER_QUERY, { name: username });
+  if (!userResponse.User) {
     throw new AniListApiError(`AniList user "${username}" was not found.`);
   }
-  return data.User.id;
+  return userResponse.User.id;
 }
 
 export async function fetchAnimeListActivities(
   userId: number,
   perPage = 25,
 ): Promise<AniListListActivity[]> {
-  const data = await request<AniListActivityPage>(ACTIVITIES_QUERY, { userId, perPage });
-  return data.Page.activities;
+  const activityPage = await request<AniListActivityPage>(ACTIVITIES_QUERY, { userId, perPage });
+  return activityPage.Page.activities;
 }

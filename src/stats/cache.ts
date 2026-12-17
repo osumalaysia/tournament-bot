@@ -59,9 +59,9 @@ export default class Cache extends Map<number, OsuMatchResult> {
   }
 
   async load(): Promise<void> {
-    const list = await this.sheet.getRows<SheetRow>(SHEET_ROW_OPTIONS);
+    const sheetRows = await this.sheet.getRows<SheetRow>(SHEET_ROW_OPTIONS);
     this.clear();
-    for (const row of list) {
+    for (const row of sheetRows) {
       const matchId = +row.get('id');
       const value: unknown = JSON.parse(row.get('value'));
       if (!(matchId > 0) || !isOsuMatchResult(value)) {
@@ -72,10 +72,10 @@ export default class Cache extends Map<number, OsuMatchResult> {
   }
 
   async save(): Promise<void> {
-    const list = await this.sheet.getRows<SheetRow>(SHEET_ROW_OPTIONS);
+    const sheetRows = await this.sheet.getRows<SheetRow>(SHEET_ROW_OPTIONS);
     const promises: Promise<unknown>[] = [];
 
-    for (const row of list) {
+    for (const row of sheetRows) {
       if (this.has(+row.get('id'))) continue;
       console.log(row);
       await row.delete();
@@ -83,12 +83,12 @@ export default class Cache extends Map<number, OsuMatchResult> {
 
     const missing: [string, string][] = [];
     for (const [id, value] of this.entries()) {
-      const found = list.find((row) => !row.deleted && +row.get('id') === id) ?? null;
-      const data = JSON.stringify(value);
+      const found = sheetRows.find((row) => !row.deleted && +row.get('id') === id) ?? null;
+      const serializedMatch = JSON.stringify(value);
 
       if (found !== null) {
-        if (found.get('value') === data) continue;
-        found.set('value', data);
+        if (found.get('value') === serializedMatch) continue;
+        found.set('value', serializedMatch);
         promises.push(found.save());
       } else {
         missing.push([String(id), JSON.stringify(value)]);

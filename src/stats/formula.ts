@@ -146,5 +146,5 @@ export async function StatsData(
   }
 
   const transposed = transposeRows(outputArray);
-  await util.putXY(sheet, 0, 1, ...transposed);
+  await util.writeColumnsAt(sheet, 0, 1, ...transposed);
 }
