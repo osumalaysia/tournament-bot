@@ -1,6 +1,6 @@
 import type { PingCommand } from '../handler/PingCommandHandler';
 import { update } from '../stats/stats_util';
-import { getDoc } from '../handler/googleSheetAuth';
+import { getDoc } from '../stats/googleSheetAuth';
 import { STATS } from '../config';
 
 const command: PingCommand = {

@@ -1,6 +1,6 @@
 import type { ChatInputCommandInteraction, EmbedBuilder, Guild, GuildEmoji } from "discord.js";
 import { CONFIG, TOURNAMENT } from "../config";
-import { logErrorToDiscord } from "./errorLogger";
+import { logErrorToDiscord } from "../utils/errorLogger";
 
 export async function ensureReferee(interaction: ChatInputCommandInteraction): Promise<boolean> {
   if (!interaction.inCachedGuild()) {

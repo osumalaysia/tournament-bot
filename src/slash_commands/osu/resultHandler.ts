@@ -1,6 +1,6 @@
 import { EmbedBuilder, SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
 import { TOURNAMENT } from "../../config";
-import { ensureReferee, postResult, withProfileEmojis } from "../../utils/tournament";
+import { ensureReferee, postResult, withProfileEmojis } from "../../osu/tournament";
 
 const ANZU_CRY = "<:anzucry:1172856722185015316>";
 

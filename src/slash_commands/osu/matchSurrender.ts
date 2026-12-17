@@ -1,6 +1,6 @@
 import { EmbedBuilder, SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
 import { TOURNAMENT } from "../../config";
-import { ensureReferee, postResult, withProfileEmojis } from "../../utils/tournament";
+import { ensureReferee, postResult, withProfileEmojis } from "../../osu/tournament";
 
 const REQUIRED_OPTIONS: Array<[name: string, description: string]> = [
     ["matchid", "Match ID from the schedule sheet tab"],
