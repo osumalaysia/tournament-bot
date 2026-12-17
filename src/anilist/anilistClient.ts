@@ -48,6 +48,31 @@ const ACTIVITIES_QUERY = `
 
 class AniListApiError extends Error {}
 
+function postQuery(query: string, variables: Record<string, unknown>): Promise<Response> {
+  return fetch(ANILIST.API_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ query, variables }),
+  });
+}
+
+async function readQueryResult<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    throw new AniListApiError(`AniList API responded with ${response.status}: ${body}`);
+  }
+
+  const json = await response.json();
+  if (json.errors) {
+    throw new AniListApiError(`AniList API returned errors: ${JSON.stringify(json.errors)}`);
+  }
+
+  return json.data as T;
+}
+
 async function request<T>(query: string, variables: Record<string, unknown>): Promise<T> {
   let attempt = 0;
 
@@ -55,17 +80,11 @@ async function request<T>(query: string, variables: Record<string, unknown>): Pr
     let response: Response;
 
     try {
-      response = await fetch(ANILIST.API_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({ query, variables }),
-      });
+      response = await postQuery(query, variables);
     } catch (err) {
       if (attempt >= MAX_RETRIES) {
-        throw new AniListApiError(`Network error contacting AniList: ${(err as Error).message}`);
+        const reason = err instanceof Error ? err.message : String(err);
+        throw new AniListApiError(`Network error contacting AniList: ${reason}`);
       }
       attempt++;
       await sleep(DEFAULT_BACKOFF_MS * attempt);
@@ -83,17 +102,7 @@ async function request<T>(query: string, variables: Record<string, unknown>): Pr
       continue;
     }
 
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      throw new AniListApiError(`AniList API responded with ${response.status}: ${body}`);
-    }
-
-    const json = await response.json();
-    if (json.errors) {
-      throw new AniListApiError(`AniList API returned errors: ${JSON.stringify(json.errors)}`);
-    }
-
-    return json.data as T;
+    return readQueryResult<T>(response);
   }
 }
 

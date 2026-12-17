@@ -26,18 +26,11 @@ function getSheet(doc: GoogleSpreadsheet, title: string): GoogleSpreadsheetWorks
   return sheet;
 }
 
-export async function update(doc: GoogleSpreadsheet, msg: Message): Promise<void> {
-  const { channel } = msg;
-  if (!channel.isSendable()) throw new Error('Cannot send messages in this channel');
-  const status = await channel.send('Updating....');
-  const { timer, entries: timed } = createTimerContext();
-
-  await doc.loadInfo();
-
-  const cacheSheet = getSheet(doc, 'Cache');
-  const outputSheet = getSheet(doc, '_api');
-  const cache = new Cache(cacheSheet);
-
+async function loadMatchIdsAndCache(
+  doc: GoogleSpreadsheet,
+  cache: Cache,
+  timer: (name: string) => () => void,
+): Promise<number[]> {
   const [importTimer, cacheTimer] = (
     'Import Loader,Cache Loader'
       .split(',')
@@ -51,6 +44,22 @@ export async function update(doc: GoogleSpreadsheet, msg: Message): Promise<void
       .finally(importTimer),
     cache.load().finally(cacheTimer),
   ]);
+
+  return mps;
+}
+
+export async function update(doc: GoogleSpreadsheet, msg: Message): Promise<void> {
+  const { channel } = msg;
+  if (!channel.isSendable()) throw new Error('Cannot send messages in this channel');
+  const status = await channel.send('Updating....');
+  const { timer, entries: timed } = createTimerContext();
+
+  await doc.loadInfo();
+
+  const cacheSheet = getSheet(doc, 'Cache');
+  const outputSheet = getSheet(doc, '_api');
+  const cache = new Cache(cacheSheet);
+  const mps = await loadMatchIdsAndCache(doc, cache, timer);
 
   const processTimer = timer('Processing');
   await formula

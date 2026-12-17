@@ -93,60 +93,66 @@ function buildActivityEmbed(activity: AniListListActivity, username: string, kin
     );
 }
 
+interface WatcherState {
+  userId: number | null;
+  lastSeenId: number | null;
+}
+
+async function checkForNewActivities(client: Client, options: AniListWatcherOptions, state: WatcherState): Promise<void> {
+  if (state.userId === null) {
+    state.userId = await resolveUserId(options.username);
+    console.log(`[anilist] Resolved user "${options.username}" to id ${state.userId}`);
+  }
+
+  const activities = await fetchAnimeListActivities(state.userId, 25);
+  const sortedAscending = [...activities].sort((a, b) => a.id - b.id);
+  const newestActivity = sortedAscending.at(-1);
+  if (!newestActivity) return;
+
+  if (state.lastSeenId === null) {
+    state.lastSeenId = newestActivity.id;
+    return;
+  }
+
+  const seenId = state.lastSeenId;
+  const newActivities = sortedAscending.filter((activity) => activity.id > seenId);
+  if (newActivities.length === 0) return;
+
+  const channel = await client.channels.fetch(options.channelId).catch(() => null);
+  if (!channel || !channel.isSendable()) return;
+
+  for (const activity of newActivities) {
+    const kind = classifyStatus(activity.status);
+    if (kind && activity.media) {
+      await channel.send({ embeds: [buildActivityEmbed(activity, options.username, kind)] });
+    }
+  }
+
+  state.lastSeenId = newestActivity.id;
+}
+
 export function startAniListWatcher(client: Client, options: AniListWatcherOptions): void {
   if (!options.channelId) {
     console.warn("[anilist] No channel ID configured, watcher will not start.");
     return;
   }
 
-  let userId: number | null = null;
-  let lastSeenId: number | null = null;
-  let polling = false;
+  const state: WatcherState = { userId: null, lastSeenId: null };
+  let isPolling = false;
 
   async function poll(): Promise<void> {
-    if (polling) return;
-    polling = true;
+    if (isPolling) return;
+    isPolling = true;
 
     try {
-      if (userId === null) {
-        userId = await resolveUserId(options.username);
-        console.log(`[anilist] Resolved user "${options.username}" to id ${userId}`);
-      }
-
-      const activities = await fetchAnimeListActivities(userId, 25);
-      const sortedAscending = [...activities].sort((a, b) => a.id - b.id);
-      const newestActivity = sortedAscending.at(-1);
-      if (!newestActivity) return;
-
-      if (lastSeenId === null) {
-        lastSeenId = newestActivity.id;
-        return;
-      }
-
-      const seenId = lastSeenId;
-      const newActivities = sortedAscending.filter((activity) => activity.id > seenId);
-      if (newActivities.length === 0) return;
-
-      const channel = await client.channels.fetch(options.channelId).catch(() => null);
-      if (!channel || !channel.isSendable()) {
-        return;
-      }
-
-      for (const activity of newActivities) {
-        const kind = classifyStatus(activity.status);
-        if (kind && activity.media) {
-          await channel.send({ embeds: [buildActivityEmbed(activity, options.username, kind)] });
-        }
-      }
-
-      lastSeenId = newestActivity.id;
+      await checkForNewActivities(client, options, state);
     } catch (err) {
       await logErrorToDiscord("anilist watcher", err);
     } finally {
-      polling = false;
+      isPolling = false;
     }
   }
 
-  poll();
+  void poll();
   setInterval(poll, options.intervalMs);
 }

@@ -128,6 +128,32 @@ function findPosts(messageContent: string): PostHandler[] {
   return [...instagramPosts, ...xPosts];
 }
 
+async function sendPostReplies(
+  posts: PostHandler[],
+  replyContext: ReplyContext,
+  sendReply: (reply: PreparedReply) => Promise<void>,
+): Promise<void> {
+  for (const post of posts.slice(0, MAX_POSTS_PER_MESSAGE)) {
+    try {
+      for (const reply of await post.prepareReplies(replyContext)) {
+        await sendReply(reply);
+      }
+    } catch (error) {
+      await logErrorToDiscord("embed builder", error);
+      await sendReply(post.fallbackReply(replyContext));
+    }
+  }
+}
+
+function canDeleteOriginal(message: Message, postCount: number): boolean {
+  return (
+    postCount <= MAX_POSTS_PER_MESSAGE &&
+    hasOnlyLinks(message.content) &&
+    message.attachments.size === 0 &&
+    message.stickers.size === 0
+  );
+}
+
 async function replyWithEmbeds(message: Message): Promise<void> {
   if (message.author.bot) return;
   const isDeveloper = message.author.id === CONFIG.DEVELOPER_ID;
@@ -156,23 +182,9 @@ async function replyWithEmbeds(message: Message): Promise<void> {
       uploadLimit: uploadLimitInBytes(message.guild),
       downloadBudget: { bytesLeft: MAX_DOWNLOAD_BYTES },
     };
-    for (const post of posts.slice(0, MAX_POSTS_PER_MESSAGE)) {
-      try {
-        for (const reply of await post.prepareReplies(replyContext)) {
-          await sendReply(reply);
-        }
-      } catch (error) {
-        await logErrorToDiscord("embed builder", error);
-        await sendReply(post.fallbackReply(replyContext));
-      }
-    }
+    await sendPostReplies(posts, replyContext, sendReply);
 
-    const canDelete =
-      posts.length <= MAX_POSTS_PER_MESSAGE &&
-      hasOnlyLinks(message.content) &&
-      message.attachments.size === 0 &&
-      message.stickers.size === 0;
-    const hide = canDelete ? message.delete() : message.suppressEmbeds(true);
+    const hide = canDeleteOriginal(message, posts.length) ? message.delete() : message.suppressEmbeds(true);
     await hide.catch(() => null);
   } catch (error) {
     await processingMessage?.delete().catch(() => null);

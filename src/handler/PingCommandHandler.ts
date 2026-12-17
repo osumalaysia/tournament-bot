@@ -9,10 +9,8 @@ export interface PingCommand {
   execute: (msg: Message, args: string[], client: Client) => Promise<void>;
 }
 
-export function registerPingCommands(client: Client): void {
+function loadPingCommands(): Map<string, PingCommand> {
   const commands = new Map<string, PingCommand>();
-
-
   const commandsDir = path.join(__dirname, '../ping_commands');
   const files = fs.readdirSync(commandsDir).filter(
     (file: string) => (file.endsWith('.js') || file.endsWith('.ts')) && !file.endsWith('.d.ts'),
@@ -24,6 +22,11 @@ export function registerPingCommands(client: Client): void {
     console.log(`Loaded ping command: ${command.name}`);
   }
 
+  return commands;
+}
+
+export function registerPingCommands(client: Client): void {
+  const commands = loadPingCommands();
 
   client.on('messageCreate', async (msg: Message) => {
     try {

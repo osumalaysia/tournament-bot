@@ -100,6 +100,32 @@ function transposeRows<T extends CellValue[]>(rows: T[]): CellValue[][] {
 
 // matchName | matchID | scoreID | mapID | userID | score | accuracy | grade | mods | pass
 
+function buildStatsRow(game: OsuGame, scoreEntry: OsuScore, matchJson: OsuMatchResult): StatsDataRow {
+  const parsed = parseScoreEntry(game, scoreEntry, matchJson);
+  const mods = cleanMods(parseMods(parsed.mods));
+  const grade = calculateGrade(
+    parsed.accuracy,
+    parsed.count300,
+    parsed.count50,
+    parsed.countMiss,
+    parsed.hitObjCount,
+    mods.join(''),
+  );
+
+  return [
+    parsed.matchName,
+    parsed.matchID,
+    parsed.scoreID,
+    parsed.mapID,
+    parsed.userID,
+    parsed.score,
+    parsed.accuracy,
+    grade,
+    mods.join(''),
+    parsed.passStatus,
+  ];
+}
+
 export async function StatsData(
   matchIds: (number | string)[],
   sheet: GoogleSpreadsheetWorksheet,
@@ -114,33 +140,8 @@ export async function StatsData(
     if (!matchJson?.games) continue;
 
     for (const game of matchJson.games) {
-
-      if (game.scores.length === 0) continue;
-
       for (const scoreEntry of game.scores) {
-        const parsed = parseScoreEntry(game, scoreEntry, matchJson);
-        const mods = cleanMods(parseMods(parsed.mods));
-        const grade = calculateGrade(
-          parsed.accuracy,
-          parsed.count300,
-          parsed.count50,
-          parsed.countMiss,
-          parsed.hitObjCount,
-          mods.join(''),
-        );
-
-        outputArray.push([
-          parsed.matchName,
-          parsed.matchID,
-          parsed.scoreID,
-          parsed.mapID,
-          parsed.userID,
-          parsed.score,
-          parsed.accuracy,
-          grade,
-          mods.join(''),
-          parsed.passStatus,
-        ]);
+        outputArray.push(buildStatsRow(game, scoreEntry, matchJson));
       }
     }
   }
