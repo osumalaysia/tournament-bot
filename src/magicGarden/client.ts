@@ -1,5 +1,5 @@
 import { MAGIC_GARDEN } from "../config";
-import type { LiveSnapshot, ItemCatalog, ItemDetails, Mutation, Shop, ShopItem, WeatherDetails } from "./types";
+import type { LiveSnapshot, ItemCatalog, ItemDetails, Mutation, Shop, ShopItem, SoldItem, WeatherDetails } from "./types";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const STOCK_HISTORY_START = "2025-07-01";
@@ -85,13 +85,14 @@ export async function fetchItemCatalog(): Promise<ItemCatalog> {
   return catalog;
 }
 
-function parseSoldItemName(value: unknown): string[] {
-  if (!isRecord(value) || typeof value.name !== "string") return [];
-  return Array.isArray(value.eligibleShops) && value.eligibleShops.length ? [value.name] : [];
+function parseSoldItem(value: unknown): SoldItem[] {
+  if (!isRecord(value) || typeof value.name !== "string" || !Array.isArray(value.eligibleShops)) return [];
+  const shopName = readString(value.eligibleShops[0]);
+  return shopName === null ? [] : [{ name: value.name, shopName, rarity: readString(value.rarity) ?? "Other" }];
 }
 
-export async function fetchSoldItemNames(): Promise<string[]> {
-  return (await fetchItemEntries()).flatMap(([, item]) => parseSoldItemName(item));
+export async function fetchSoldItems(): Promise<SoldItem[]> {
+  return (await fetchItemEntries()).flatMap(([, item]) => parseSoldItem(item));
 }
 
 export async function assertLiveDataIsFresh(): Promise<void> {

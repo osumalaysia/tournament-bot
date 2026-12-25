@@ -28,6 +28,12 @@ export interface ItemDetails {
   spriteUrl: string | null;
 }
 
+export interface SoldItem {
+  name: string;
+  shopName: string;
+  rarity: string;
+}
+
 export type ItemCatalog = ReadonlyMap<string, ItemDetails>;
 
 export interface Mutation {

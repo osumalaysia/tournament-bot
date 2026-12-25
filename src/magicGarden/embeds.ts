@@ -25,7 +25,7 @@ function buildBaseEmbed(color: number, title: string): EmbedBuilder {
     .setURL(MAGIC_GARDEN.GAME_URL);
 }
 
-function rankRarity(rarity: string): number {
+export function rankRarity(rarity: string): number {
   const rank = RARITIES_RAREST_FIRST.indexOf(rarity);
   return rank === -1 ? RARITIES_RAREST_FIRST.length : rank;
 }

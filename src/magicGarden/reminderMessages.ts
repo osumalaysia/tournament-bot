@@ -13,7 +13,8 @@ import {
   type BaseMessageOptions,
 } from "discord.js";
 import { MAGIC_GARDEN } from "../config";
-import { formatSubscribers, type ReminderSubscribers } from "./reminders";
+import { formatItemsByShop, formatSubscribers, type ReminderSubscribers } from "./reminders";
+import type { SoldItem } from "./types";
 
 export interface ReminderListKind {
   title: string;
@@ -59,7 +60,6 @@ export const CONTROLS = {
   ITEM_MENU_PREFIX: "items:",
 } as const;
 
-const NOBODY_TEXT = "Nobody yet";
 const LIST_COLOR = 0x9c59d1;
 const MAX_DESCRIPTION_LENGTH = 4096;
 const MAX_OPTIONS_PER_MENU = 25;
@@ -80,9 +80,9 @@ function buildMenuRows(
   });
 }
 
-export function buildListMessage(kind: ReminderListKind, subscribers: ReminderSubscribers): BaseMessageOptions {
+export function buildListMessage(kind: ReminderListKind, subscribers: ReminderSubscribers, soldItems: readonly SoldItem[]): BaseMessageOptions {
   if (subscribers.size > MAX_OPTIONS_PER_MENU * MAX_MENUS_PER_MESSAGE) throw new ReminderListFullError("Reminder list has more items than its menus can show");
-  const description = `${kind.intro}\n\n${formatSubscribers(subscribers, kind.hasPeople ? NOBODY_TEXT : "")}`;
+  const description = `${kind.intro}\n\n${kind.hasFixedEntries ? formatSubscribers(subscribers) : formatItemsByShop(subscribers, soldItems, kind.hasPeople)}`;
   if (description.length > MAX_DESCRIPTION_LENGTH) throw new ReminderListFullError("Reminder list text is over the Discord limit");
   const embed = new EmbedBuilder()
     .setColor(LIST_COLOR)

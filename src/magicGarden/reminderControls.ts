@@ -12,7 +12,7 @@ import {
 } from "discord.js";
 import { CONFIG } from "../config";
 import { logErrorToDiscord } from "../utils/errorLogger";
-import { fetchSoldItemNames } from "./client";
+import { fetchSoldItems } from "./client";
 import type { ReminderList } from "./reminderList";
 import { CONTROLS, ITEM_NAME_FIELD_ID, ReminderListFullError, buildAddItemForm, buildItemMenu, buildRemoveItemMenu } from "./reminderMessages";
 import { addItem, findMatchingItemNames, removeItems, setUserItems } from "./reminders";
@@ -75,7 +75,8 @@ async function saveMenuChoice(interaction: StringSelectMenuInteraction, reminder
 
 async function saveNewItem(interaction: ModalSubmitInteraction, reminderList: ReminderList): Promise<string> {
   if (!canManageList(interaction)) return OWNER_ONLY;
-  const matches = findMatchingItemNames(await fetchSoldItemNames(), interaction.fields.getTextInputValue(ITEM_NAME_FIELD_ID));
+  const soldItemNames = (await fetchSoldItems()).map(({ name }) => name);
+  const matches = findMatchingItemNames(soldItemNames, interaction.fields.getTextInputValue(ITEM_NAME_FIELD_ID));
   const [itemName] = matches;
   if (!itemName) return "No item sold in the game has that name.";
   if (matches.length > 1) return `Which one? Type the full name: ${matches.slice(0, MAX_SUGGESTIONS).join(", ")}.`;

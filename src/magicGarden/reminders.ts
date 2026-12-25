@@ -1,14 +1,49 @@
 import { userMention } from "discord.js";
+import { rankRarity } from "./embeds";
+import type { SoldItem } from "./types";
 
+const NOBODY_TEXT = "Nobody yet";
+const SHOP_NAMES_IN_ORDER = ["Seed", "Egg", "Tool", "Decor", "Dawn", "Amber", "Snow", "Thunder", "Rain", "Spooky"];
 const ITEM_LINE_PATTERN = /^\*\*(.+?)\*\*(?: (.*))?$/;
 const USER_MENTION_PATTERN = /<@!?(\d+)>/g;
 
 export type ReminderSubscribers = ReadonlyMap<string, readonly string[]>;
 
-export function formatSubscribers(subscribers: ReminderSubscribers, nobodyText: string): string {
+function formatPeople(userIds: readonly string[]): string {
+  return userIds.map((userId) => userMention(userId)).join(" ") || NOBODY_TEXT;
+}
+
+export function formatSubscribers(subscribers: ReminderSubscribers): string {
   return [...subscribers]
-    .map(([itemName, userIds]) => `**${itemName}** ${userIds.map((userId) => userMention(userId)).join(" ") || nobodyText}`.trimEnd())
+    .map(([itemName, userIds]) => `**${itemName}** ${formatPeople(userIds)}`)
     .join("\n");
+}
+
+function rankShop(shopName: string): number {
+  const rank = SHOP_NAMES_IN_ORDER.indexOf(shopName);
+  return rank === -1 ? SHOP_NAMES_IN_ORDER.length : rank;
+}
+
+function findSoldItem(soldItems: readonly SoldItem[], itemName: string): SoldItem {
+  return soldItems.find(({ name }) => name === itemName) ?? { name: itemName, shopName: "Other", rarity: "Other" };
+}
+
+export function sortItemsByShop(subscribers: ReminderSubscribers, soldItems: readonly SoldItem[]): ReminderSubscribers {
+  const sortedItems = [...subscribers.keys()]
+    .map((itemName) => findSoldItem(soldItems, itemName))
+    .sort((first, second) =>
+      rankShop(first.shopName) - rankShop(second.shopName) || rankRarity(first.rarity) - rankRarity(second.rarity) || first.name.localeCompare(second.name));
+  return new Map(sortedItems.map(({ name }) => [name, subscribers.get(name) ?? []]));
+}
+
+export function formatItemsByShop(subscribers: ReminderSubscribers, soldItems: readonly SoldItem[], shouldShowPeople: boolean): string {
+  const itemLinesByShop = new Map<string, string[]>();
+  for (const [itemName, userIds] of subscribers) {
+    const { shopName, rarity } = findSoldItem(soldItems, itemName);
+    const peopleText = shouldShowPeople ? `: ${formatPeople(userIds)}` : "";
+    itemLinesByShop.set(shopName, [...(itemLinesByShop.get(shopName) ?? []), `**${itemName}** - ${rarity}${peopleText}`]);
+  }
+  return [...itemLinesByShop].map(([shopName, itemLines]) => [`__${shopName} shop__`, ...itemLines].join("\n")).join("\n\n");
 }
 
 export function parseSubscribers(listText: string): ReminderSubscribers {

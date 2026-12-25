@@ -1,7 +1,9 @@
 import { DiscordAPIError, PermissionFlagsBits, RESTJSONErrorCodes, type Client, type GuildTextBasedChannel, type Message } from "discord.js";
 import { logErrorToDiscord } from "../utils/errorLogger";
+import { fetchSoldItems } from "./client";
 import { buildListMessage, type ReminderListKind } from "./reminderMessages";
-import { parseSubscribers, type ReminderSubscribers } from "./reminders";
+import { parseSubscribers, sortItemsByShop, type ReminderSubscribers } from "./reminders";
+import type { SoldItem } from "./types";
 
 const MESSAGES_PER_PAGE = 100;
 const REQUIRED_PERMISSIONS = [
@@ -15,6 +17,7 @@ interface LoadedList {
   channel: GuildTextBasedChannel;
   message: Message;
   subscribers: ReminderSubscribers;
+  soldItems: readonly SoldItem[];
 }
 
 export interface ReminderList {
@@ -35,6 +38,19 @@ async function findListMessage(channel: GuildTextBasedChannel, botUserId: string
   }
 }
 
+function arrangeItems(kind: ReminderListKind, subscribers: ReminderSubscribers, soldItems: readonly SoldItem[]): ReminderSubscribers {
+  return kind.hasFixedEntries ? subscribers : sortItemsByShop(subscribers, soldItems);
+}
+
+async function refreshSoldItems(kind: ReminderListKind, knownSoldItems: readonly SoldItem[], itemNames: readonly string[]): Promise<readonly SoldItem[]> {
+  const isEveryItemKnown = itemNames.every((itemName) => knownSoldItems.some(({ name }) => name === itemName));
+  if (kind.hasFixedEntries || isEveryItemKnown) return knownSoldItems;
+  return fetchSoldItems().catch(async (error: unknown) => {
+    await logErrorToDiscord("magic garden item data", error);
+    return knownSoldItems;
+  });
+}
+
 async function openList(client: Client<true>, channelId: string, kind: ReminderListKind, defaultItemNames: readonly string[]): Promise<LoadedList> {
   const channel = await client.channels.fetch(channelId);
   if (!channel?.isTextBased() || channel.isDMBased()) throw new Error(`Reminder channel ${channelId} is not a server text channel`);
@@ -42,18 +58,19 @@ async function openList(client: Client<true>, channelId: string, kind: ReminderL
     throw new Error(`Missing permissions in reminder channel ${channelId}: View Channel, Send Messages, Embed Links and Read Message History are needed`);
   }
 
-  const emptyList: ReminderSubscribers = new Map(defaultItemNames.map((itemName) => [itemName, []]));
+  const soldItems = kind.hasFixedEntries ? [] : await fetchSoldItems();
+  const emptyList = arrangeItems(kind, new Map(defaultItemNames.map((itemName) => [itemName, []])), soldItems);
   const existingMessage = await findListMessage(channel, client.user.id, kind.title);
   if (existingMessage) {
     const savedSubscribers = parseSubscribers(existingMessage.embeds[0]?.description ?? "");
-    const subscribers = kind.hasFixedEntries ? new Map([...emptyList, ...savedSubscribers]) : savedSubscribers;
-    return { channel, message: await existingMessage.edit(buildListMessage(kind, subscribers)), subscribers };
+    const subscribers = kind.hasFixedEntries ? new Map([...emptyList, ...savedSubscribers]) : arrangeItems(kind, savedSubscribers, soldItems);
+    return { channel, message: await existingMessage.edit(buildListMessage(kind, subscribers, soldItems)), subscribers, soldItems };
   }
-  return { channel, message: await channel.send(buildListMessage(kind, emptyList)), subscribers: emptyList };
+  return { channel, message: await channel.send(buildListMessage(kind, emptyList, soldItems)), subscribers: emptyList, soldItems };
 }
 
-async function writeList(kind: ReminderListKind, { channel, message }: LoadedList, subscribers: ReminderSubscribers): Promise<Message> {
-  const listMessage = buildListMessage(kind, subscribers);
+async function writeList(kind: ReminderListKind, { channel, message, subscribers, soldItems }: LoadedList): Promise<Message> {
+  const listMessage = buildListMessage(kind, subscribers, soldItems);
   try {
     return await message.edit(listMessage);
   } catch (error) {
@@ -70,8 +87,11 @@ export function createReminderList(client: Client, channelId: string, kind: Remi
   function update(applyChange: (subscribers: ReminderSubscribers) => ReminderSubscribers): Promise<ReminderSubscribers> {
     const saved = pendingUpdate.then(async () => {
       if (!loadedList) throw new Error("Reminder list is not loaded");
-      const subscribers = applyChange(loadedList.subscribers);
-      loadedList = { ...loadedList, message: await writeList(kind, loadedList, subscribers), subscribers };
+      const changedSubscribers = applyChange(loadedList.subscribers);
+      const soldItems = await refreshSoldItems(kind, loadedList.soldItems, [...changedSubscribers.keys()]);
+      const subscribers = arrangeItems(kind, changedSubscribers, soldItems);
+      const changedList = { ...loadedList, subscribers, soldItems };
+      loadedList = { ...changedList, message: await writeList(kind, changedList) };
       return subscribers;
     });
     pendingUpdate = saved.catch(() => null);
