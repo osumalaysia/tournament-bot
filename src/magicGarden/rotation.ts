@@ -1,6 +1,15 @@
 import type { RareItem, ItemCatalog, Shop } from "./types";
 
 const RARITY_ALERT_ITEM_TYPES = ["Seed", "Egg"];
+const RESTOCK_MARK_INTERVAL_MS = 5 * 60_000;
+const FAST_CHECK_WINDOW_MS = 10_000;
+const FAST_CHECK_INTERVAL_MS = 1_000;
+
+export function getNextCheckDelayMs(nowMs: number, intervalMs: number): number {
+  const sinceMarkMs = nowMs % RESTOCK_MARK_INTERVAL_MS;
+  if (sinceMarkMs < FAST_CHECK_WINDOW_MS) return Math.min(FAST_CHECK_INTERVAL_MS, intervalMs);
+  return Math.min(intervalMs, RESTOCK_MARK_INTERVAL_MS - sinceMarkMs);
+}
 
 export function hasRotated(previousRestockAtMs: number | null | undefined, shop: Shop): boolean {
   return shop.isOpen && shop.nextRestockAtMs !== null && shop.nextRestockAtMs !== previousRestockAtMs;

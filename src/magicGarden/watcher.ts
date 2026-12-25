@@ -5,7 +5,7 @@ import { buildRareItemEmbed, buildShopOpeningEmbed, buildWeatherEmbed } from "./
 import { startReminderControls } from "./reminderControls";
 import { createReminderList, type ReminderList } from "./reminderList";
 import { ITEM_LIST, WEATHER_LIST } from "./reminderMessages";
-import { findOpenShopNames, findRareItems, hasRotated } from "./rotation";
+import { findOpenShopNames, findRareItems, getNextCheckDelayMs, hasRotated } from "./rotation";
 import type { LiveSnapshot, ItemCatalog, OpenShop, RareItem, Shop, WeatherDetails } from "./types";
 
 const CALM_WEATHER = "Clear Skies";
@@ -239,21 +239,16 @@ export function startMagicGardenWatcher(client: Client, options: MagicGardenWatc
   startReminderControls(client, reminderList);
   startReminderControls(client, weatherReminderList);
   const context: WatcherContext = { client, options, reminderList, weatherReminderList, state };
-  let isPolling = false;
 
   async function poll(): Promise<void> {
-    if (isPolling) return;
-    isPolling = true;
-
     try {
       await runStep(state, "reminder list", () => reminderList.load());
       await runStep(state, "weather reminder list", () => weatherReminderList.load());
       await runStep(state, "snapshot", async () => runAlertSteps(context, await fetchLiveSnapshot()));
     } finally {
-      isPolling = false;
+      setTimeout(() => void poll(), getNextCheckDelayMs(Date.now(), options.intervalMs));
     }
   }
 
   void poll();
-  setInterval(() => void poll(), options.intervalMs);
 }
