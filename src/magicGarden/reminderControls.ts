@@ -1,6 +1,5 @@
 import {
   MessageFlags,
-  PermissionFlagsBits,
   userMention,
   type BaseInteraction,
   type BaseMessageOptions,
@@ -11,6 +10,7 @@ import {
   type StringSelectMenuInteraction,
   type UserSelectMenuInteraction,
 } from "discord.js";
+import { CONFIG } from "../config";
 import { logErrorToDiscord } from "../utils/errorLogger";
 import { fetchSoldItemNames } from "./client";
 import type { ReminderList } from "./reminderList";
@@ -18,16 +18,16 @@ import { CONTROL_IDS, ITEM_NAME_FIELD_ID, ReminderListFullError, buildAddItemFor
 import { addItem, findMatchingItemNames, removeItems, setUserItems, type ReminderSubscribers } from "./reminders";
 
 const MAX_SUGGESTIONS = 10;
-const NEEDS_MANAGE_ROLES = "You need the Manage Roles permission to do that.";
+const OWNER_ONLY = `Only ${userMention(CONFIG.DEVELOPER_ID)} can do that.`;
 const LIST_FULL = "The list is full. Remove an item first.";
 const SAVE_FAILED = "Could not save that. Please try again.";
 
-function canManageList({ memberPermissions }: BaseInteraction): boolean {
-  return memberPermissions?.has(PermissionFlagsBits.ManageRoles) ?? false;
+function canManageList({ user }: BaseInteraction): boolean {
+  return user.id === CONFIG.DEVELOPER_ID;
 }
 
 function replyPrivately(interaction: ButtonInteraction | UserSelectMenuInteraction, content: string): Promise<unknown> {
-  return interaction.reply({ content, flags: MessageFlags.Ephemeral });
+  return interaction.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 }
 
 async function openControl(interaction: ButtonInteraction | UserSelectMenuInteraction, subscribers: ReminderSubscribers | null): Promise<void> {
@@ -35,7 +35,7 @@ async function openControl(interaction: ButtonInteraction | UserSelectMenuIntera
   const isForSelf = interaction.isUserSelectMenu() ? person?.id === interaction.user.id : interaction.customId === CONTROL_IDS.OWN_REMINDERS;
 
   if (!isForSelf && !canManageList(interaction)) {
-    await replyPrivately(interaction, NEEDS_MANAGE_ROLES);
+    await replyPrivately(interaction, OWNER_ONLY);
   } else if (!subscribers) {
     await replyPrivately(interaction, "The reminder list is still loading. Try again in a minute.");
   } else if (interaction.customId === CONTROL_IDS.ADD_ITEM) {
@@ -54,13 +54,13 @@ async function openControl(interaction: ButtonInteraction | UserSelectMenuIntera
 async function saveMenuChoice(interaction: StringSelectMenuInteraction, reminderList: ReminderList): Promise<BaseMessageOptions> {
   const chosenItemNames = interaction.values;
   if (interaction.customId.startsWith(CONTROL_IDS.REMOVE_MENU_PREFIX)) {
-    if (!canManageList(interaction)) return { content: NEEDS_MANAGE_ROLES };
+    if (!canManageList(interaction)) return { content: OWNER_ONLY };
     await reminderList.update((subscribers) => removeItems(subscribers, chosenItemNames));
     return { content: `Removed ${chosenItemNames.join(", ")}.` };
   }
 
   const [userId = ""] = interaction.customId.slice(CONTROL_IDS.ITEM_MENU_PREFIX.length).split(":");
-  if (userId !== interaction.user.id && !canManageList(interaction)) return { content: NEEDS_MANAGE_ROLES };
+  if (userId !== interaction.user.id && !canManageList(interaction)) return { content: OWNER_ONLY };
   const changedItemNames = interaction.component.options
     .filter(({ value, default: wasTicked = false }) => wasTicked !== chosenItemNames.includes(value))
     .map(({ value }) => value);
@@ -71,7 +71,7 @@ async function saveMenuChoice(interaction: StringSelectMenuInteraction, reminder
 }
 
 async function saveNewItem(interaction: ModalSubmitInteraction, reminderList: ReminderList): Promise<string> {
-  if (!canManageList(interaction)) return NEEDS_MANAGE_ROLES;
+  if (!canManageList(interaction)) return OWNER_ONLY;
   const matches = findMatchingItemNames(await fetchSoldItemNames(), interaction.fields.getTextInputValue(ITEM_NAME_FIELD_ID));
   const [itemName] = matches;
   if (!itemName) return "No seed or egg sold in the game has that name.";
