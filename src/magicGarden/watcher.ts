@@ -1,11 +1,11 @@
-import { userMention, type Client, type SendableChannels } from "discord.js";
+import { userMention, type BaseMessageOptions, type Client, type SendableChannels } from "discord.js";
 import { logErrorToDiscord } from "../utils/errorLogger";
 import { fetchLiveSnapshot, fetchItemCatalog, fetchWeatherDetails } from "./client";
 import { buildRareItemEmbed, buildShopOpeningEmbed, buildWeatherEmbed } from "./embeds";
 import { startReminderControls } from "./reminderControls";
 import { createReminderList, type ReminderList } from "./reminderList";
 import { findOpenShopNames, findRareItems, hasRotated } from "./rotation";
-import type { LiveSnapshot, ItemCatalog, Shop, WeatherDetails } from "./types";
+import type { LiveSnapshot, ItemCatalog, Shop, ShopItem, WeatherDetails } from "./types";
 
 const CALM_WEATHER = "Clear Skies";
 const ANNOUNCED_SHOP_NAMES = ["dawn", "amber"];
@@ -88,6 +88,12 @@ async function alertWeather({ client, options, state }: WatcherContext, weather:
   state.lastWeather = weather;
 }
 
+function buildSubscriberPing(reminderList: ReminderList, shopItems: readonly ShopItem[]): Pick<BaseMessageOptions, "content" | "allowedMentions"> {
+  const subscribers = reminderList.getSubscribers();
+  const subscriberIds = [...new Set(shopItems.flatMap(({ displayName }) => subscribers?.get(displayName) ?? []))].slice(0, MAX_PINGS_PER_MESSAGE);
+  return { content: subscriberIds.map((userId) => userMention(userId)).join(" "), allowedMentions: { users: subscriberIds } };
+}
+
 async function sendRareItemAlert(context: WatcherContext, shop: Shop): Promise<void> {
   const { client, options, reminderList, state } = context;
   const itemCatalog = await loadItemCatalog(state, shop);
@@ -101,8 +107,8 @@ async function sendRareItemAlert(context: WatcherContext, shop: Shop): Promise<v
   for (let start = 0; start < rareItems.length; start += MAX_EMBEDS_PER_MESSAGE) {
     const messageItems = rareItems.slice(start, start + MAX_EMBEDS_PER_MESSAGE);
     const embeds = messageItems.map((rareItem) => buildRareItemEmbed(rareItem, shop.nextRestockAtMs));
-    const subscriberIds = [...new Set(messageItems.flatMap(({ shopItem }) => subscribers.get(shopItem.displayName) ?? []))].slice(0, MAX_PINGS_PER_MESSAGE);
-    await channel.send({ content: subscriberIds.map((userId) => userMention(userId)).join(" "), allowedMentions: { users: subscriberIds }, embeds });
+    const ping = buildSubscriberPing(reminderList, messageItems.map(({ shopItem }) => shopItem));
+    await channel.send({ ...ping, embeds });
   }
 }
 
@@ -118,6 +124,7 @@ async function alertRareItems(context: WatcherContext, shops: LiveSnapshot["shop
   }
 
   for (const [shopName, shop] of Object.entries(shops)) {
+    if (ANNOUNCED_SHOP_NAMES.includes(shopName)) continue;
     if (!shop.isOpen) {
       alertedRestocks.set(shopName, null);
     } else if (hasRotated(alertedRestocks.get(shopName), shop)) {
@@ -127,7 +134,7 @@ async function alertRareItems(context: WatcherContext, shops: LiveSnapshot["shop
   }
 }
 
-async function announceShopOpenings({ client, options, state }: WatcherContext, shops: LiveSnapshot["shops"]): Promise<void> {
+async function announceShopOpenings({ client, options, reminderList, state }: WatcherContext, shops: LiveSnapshot["shops"]): Promise<void> {
   const openShopNames = findOpenShopNames(shops, ANNOUNCED_SHOP_NAMES);
   const previouslyAnnounced = state.announcedOpenShops ?? new Set(openShopNames);
   const announcedOpenShops = new Set(openShopNames.filter((shopName) => previouslyAnnounced.has(shopName)));
@@ -138,7 +145,7 @@ async function announceShopOpenings({ client, options, state }: WatcherContext, 
     if (!shop || announcedOpenShops.has(shopName)) continue;
     const itemCatalog = await loadItemCatalog(state, shop);
     const channel = await fetchSendableChannel(client, options.alertChannelId);
-    await channel.send({ embeds: [buildShopOpeningEmbed(shop, shopName, itemCatalog)] });
+    await channel.send({ ...buildSubscriberPing(reminderList, shop.items), embeds: [buildShopOpeningEmbed(shop, shopName, itemCatalog)] });
     announcedOpenShops.add(shopName);
   }
 }
