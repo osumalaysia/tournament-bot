@@ -34,3 +34,13 @@ export const EMBED = {
   CRAWLER_USER_AGENT: "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
   ALLOWED_GUILD_IDS: ["563707275592728586"] as string[],
 }
+
+export const MAGIC_GARDEN = {
+  API_URL: "https://mg-api.ariedam.fr",
+  GAME_URL: "https://magicgarden.gg",
+  CHECK_INTERVAL_MS: 15_000,
+  ALERT_CHANNEL_ID: "1586038670081785948",
+  ALERT_ROLE_ID: "1586038038277128192",
+  SHOP_CHANNEL_ID: "1586038670081785948",
+  RARE_RARITIES: ["Divine", "Celestial"] as string[],
+}

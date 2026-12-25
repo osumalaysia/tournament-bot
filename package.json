@@ -9,6 +9,7 @@
     "build": "tsc",
     "deploy": "ts-node src/deploy.ts",
     "start": "ts-node src/index.ts",
+    "test": "node -r ts-node/register --test src/magicGarden/rotation.test.ts",
     "start:prod": "node dist/deploy.js && node dist/index.js"
   },
   "devDependencies": {

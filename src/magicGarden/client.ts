@@ -1,0 +1,90 @@
+import { MAGIC_GARDEN } from "../config";
+import type { LiveSnapshot, SeedCatalog, SeedDetails, Shop, ShopItem, WeatherDetails } from "./types";
+
+const REQUEST_TIMEOUT_MS = 10_000;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readString(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+async function fetchJson(path: string): Promise<Record<string, unknown>> {
+  const response = await fetch(`${MAGIC_GARDEN.API_URL}${path}`, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    throw new Error(`Magic Garden API ${path} failed with status ${response.status}`);
+  }
+  const body: unknown = await response.json();
+  if (!isRecord(body)) {
+    throw new Error(`Magic Garden API ${path} returned a non-object body`);
+  }
+  return body;
+}
+
+function parseShopItem(value: unknown): ShopItem[] {
+  if (!isRecord(value)) return [];
+  const { name, displayName, itemType, stock } = value;
+  if (typeof name !== "string" || typeof displayName !== "string" || typeof stock !== "number") {
+    return [];
+  }
+  return [{ name, displayName, itemType: readString(itemType), stock }];
+}
+
+function parseTimestampMs(value: unknown): number | null {
+  const timestampMs = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isNaN(timestampMs) ? null : timestampMs;
+}
+
+function parseShops(value: Record<string, unknown>): Record<string, Shop> {
+  const shops: Record<string, Shop> = {};
+  for (const [shopName, shop] of Object.entries(value)) {
+    if (!isRecord(shop) || typeof shop.open !== "boolean" || !Array.isArray(shop.items)) continue;
+    shops[shopName] = {
+      isOpen: shop.open,
+      nextRestockAtMs: parseTimestampMs(shop.nextRestockAt),
+      items: shop.items.flatMap(parseShopItem),
+    };
+  }
+  return shops;
+}
+
+export async function fetchLiveSnapshot(): Promise<LiveSnapshot> {
+  const body = await fetchJson("/live");
+  if (!isRecord(body.shops)) {
+    throw new Error("Magic Garden API /live has no shop data yet (shops is null or invalid)");
+  }
+  return { weather: readString(body.weather), shops: parseShops(body.shops) };
+}
+
+function parseSeedDetails(plant: unknown): SeedDetails | null {
+  if (!isRecord(plant) || !isRecord(plant.seed)) return null;
+  const { rarity, coinPrice, sprite } = plant.seed;
+  if (typeof rarity !== "string" || typeof coinPrice !== "number") return null;
+  return { rarity, priceInCoins: coinPrice, spriteUrl: readString(sprite) };
+}
+
+export async function fetchSeedCatalog(): Promise<SeedCatalog> {
+  const body = await fetchJson("/data/plants");
+  const catalog = new Map<string, SeedDetails>();
+  for (const [plantName, plant] of Object.entries(body)) {
+    const details = parseSeedDetails(plant);
+    if (details) catalog.set(plantName, details);
+  }
+  return catalog;
+}
+
+export async function fetchWeatherDetails(expectedWeather: string): Promise<WeatherDetails> {
+  const { now } = await fetchJson("/weather-station/now");
+  if (!isRecord(now) || now.weather !== expectedWeather) {
+    return { mutation: null, endsAtMs: null, spriteUrl: null };
+  }
+  return {
+    mutation: readString(now.mutation),
+    endsAtMs: typeof now.ended_at === "number" ? now.ended_at : null,
+    spriteUrl: readString(now.sprite),
+  };
+}

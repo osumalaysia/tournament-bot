@@ -3,8 +3,9 @@ import { Client, GatewayIntentBits, Partials, ActivityType, MessageFlags } from 
 import { loadCommands } from "./handler/commandHandler";
 import { registerPingCommands } from './handler/PingCommandHandler';
 import { startAniListWatcher } from './anilist/watcher';
+import { startMagicGardenWatcher } from './magicGarden/watcher';
 import { initErrorLogger, logErrorToDiscord } from './utils/errorLogger';
-import { ANILIST, CONFIG } from './config';
+import { ANILIST, CONFIG, MAGIC_GARDEN } from './config';
 import { startEmbedBuilder } from "./embedBuilder/embedBuilder";
 
 const client = new Client({
@@ -76,6 +77,13 @@ client.on("error", (error: unknown) => {
             username: ANILIST.USERNAME,
             channelId: ANILIST.ANIME_CHANNEL_ID,
             intervalMs: ANILIST.CHECK_INTERVAL_MS
+        });
+        startMagicGardenWatcher(client, {
+            alertChannelId: MAGIC_GARDEN.ALERT_CHANNEL_ID,
+            alertRoleId: MAGIC_GARDEN.ALERT_ROLE_ID,
+            shopChannelId: MAGIC_GARDEN.SHOP_CHANNEL_ID,
+            intervalMs: MAGIC_GARDEN.CHECK_INTERVAL_MS,
+            rareRarities: MAGIC_GARDEN.RARE_RARITIES
         });
     } catch (error) {
         console.error(`Error: ${error}`);
