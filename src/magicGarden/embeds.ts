@@ -62,7 +62,6 @@ function buildStockEmbed(shop: Shop, itemCatalog: ItemCatalog, style: StockEmbed
     .sort(compareRarestThenPriciest);
   const embed = buildBaseEmbed(style.color, style.title)
     .setThumbnail(sortedItems[0]?.details?.spriteUrl ?? null)
-    .setFooter({ text: "Stock at restock time" })
     .addFields(buildRarityFields(sortedItems));
 
   if (!sortedItems.length) return embed.setDescription("Nothing in stock");

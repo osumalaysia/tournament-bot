@@ -39,7 +39,7 @@ export const MAGIC_GARDEN = {
   API_URL: "https://mg-api.ariedam.fr",
   GAME_URL: "https://magicgarden.gg",
   CHECK_INTERVAL_MS: 15_000,
-  ALERT_CHANNEL_ID: "1586038670081785948",
+  ALERT_CHANNEL_ID: "563707275592728589",
   SHOP_CHANNEL_ID: "1586038670081785948",
   RARE_RARITIES: ["Divine", "Celestial"] as string[],
   RARE_EGG_NAMES: ["MythicalEgg", "FrostlightEgg"] as string[],

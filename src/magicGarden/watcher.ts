@@ -166,7 +166,7 @@ async function announceShopOpenings({ client, options, state }: WatcherContext, 
     const shop = shops[shopName];
     if (!shop || announcedOpenShops.has(shopName)) continue;
     const itemCatalog = await loadItemCatalog(state, shop);
-    const channel = await fetchSendableChannel(client, options.shopChannelId);
+    const channel = await fetchSendableChannel(client, options.alertChannelId);
     await channel.send({ embeds: [buildShopOpeningEmbed(shop, shopName, itemCatalog)] });
     announcedOpenShops.add(shopName);
   }
@@ -177,9 +177,9 @@ async function runAlertSteps(context: WatcherContext, snapshot: LiveSnapshot): P
   if (options.alertChannelId) {
     await runStep(state, "weather alert", () => alertWeather(context, snapshot.weather));
     await runStep(state, "rare item alert", () => alertRareItems(context, snapshot.shops));
+    await runStep(state, "shop opening", () => announceShopOpenings(context, snapshot.shops));
   }
   if (options.shopChannelId) {
-    await runStep(state, "shop opening", () => announceShopOpenings(context, snapshot.shops));
     await runStep(state, "shop board", () => updateShopBoard(context, snapshot.shops[BOARD_SHOP_NAME]));
   }
 }
