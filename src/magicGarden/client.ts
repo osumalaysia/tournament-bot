@@ -81,14 +81,13 @@ export async function fetchItemCatalog(): Promise<ItemCatalog> {
   return catalog;
 }
 
-export async function fetchWeatherDetails(expectedWeather: string): Promise<WeatherDetails> {
-  const { now } = await fetchJson("/weather-station/now");
-  if (!isRecord(now) || now.weather !== expectedWeather) {
-    return { mutation: null, endsAtMs: null, spriteUrl: null };
-  }
+export async function fetchWeatherDetails(weather: string): Promise<WeatherDetails> {
+  const [{ now }, weatherCatalog] = await Promise.all([fetchJson("/weather-station/now"), fetchJson("/data/weathers")]);
+  const catalogEntry = Object.values(weatherCatalog).filter(isRecord).find(({ name }) => name === weather);
+  const isStillActive = isRecord(now) && now.weather === weather;
   return {
-    mutation: readString(now.mutation),
-    endsAtMs: typeof now.ended_at === "number" ? now.ended_at : null,
-    spriteUrl: readString(now.sprite),
+    mutation: isRecord(catalogEntry?.mutator) ? readString(catalogEntry.mutator.mutation) : null,
+    endsAtMs: isStillActive && typeof now.ended_at === "number" ? now.ended_at : null,
+    spriteUrl: readString(catalogEntry?.sprite),
   };
 }

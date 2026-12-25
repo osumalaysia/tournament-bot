@@ -32,19 +32,15 @@ interface WatcherContext {
   state: WatcherState;
 }
 
-async function reportOnce(state: WatcherState, step: string, error: unknown): Promise<void> {
-  const message = error instanceof Error ? error.message : String(error);
-  if (state.reportedErrors.get(step) === message) return;
-  state.reportedErrors.set(step, message);
-  await logErrorToDiscord(`magic garden ${step}`, error);
-}
-
 async function runStep(state: WatcherState, step: string, action: () => Promise<void>): Promise<void> {
   try {
     await action();
     state.reportedErrors.delete(step);
   } catch (error) {
-    await reportOnce(state, step, error);
+    const message = error instanceof Error ? error.message : String(error);
+    if (state.reportedErrors.get(step) === message) return;
+    state.reportedErrors.set(step, message);
+    await logErrorToDiscord(`magic garden ${step}`, error);
   }
 }
 
@@ -60,20 +56,19 @@ async function loadItemCatalog(state: WatcherState, shop: Shop): Promise<ItemCat
   const { itemCatalog } = state;
   const isStale = shop.items.some(({ itemType, name }) => itemType !== null && CATALOGED_ITEM_TYPES.includes(itemType) && !itemCatalog?.has(name));
   if (itemCatalog && !isStale) return itemCatalog;
-  state.itemCatalog = await fetchItemCatalog();
+  await runStep(state, "item catalog", async () => {
+    state.itemCatalog = await fetchItemCatalog();
+  });
+  if (!state.itemCatalog) throw new Error("No item catalog loaded yet");
   return state.itemCatalog;
 }
 
 async function loadWeatherDetails(state: WatcherState, weather: string): Promise<WeatherDetails> {
-  const step = "weather details";
-  try {
-    const details = await fetchWeatherDetails(weather);
-    state.reportedErrors.delete(step);
-    return details;
-  } catch (error) {
-    await reportOnce(state, step, error);
-    return UNKNOWN_WEATHER_DETAILS;
-  }
+  let details = UNKNOWN_WEATHER_DETAILS;
+  await runStep(state, "weather details", async () => {
+    details = await fetchWeatherDetails(weather);
+  });
+  return details;
 }
 
 async function alertWeather({ client, options, state }: WatcherContext, weather: string | null): Promise<void> {
