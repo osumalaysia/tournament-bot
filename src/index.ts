@@ -85,7 +85,8 @@ client.on("error", (error: unknown) => {
             rareRarities: MAGIC_GARDEN.RARE_RARITIES,
             rareEggNames: MAGIC_GARDEN.RARE_EGG_NAMES,
             reminderChannelId: MAGIC_GARDEN.REMINDER_CHANNEL_ID,
-            defaultReminderItems: MAGIC_GARDEN.DEFAULT_REMINDER_ITEMS
+            defaultReminderItems: MAGIC_GARDEN.DEFAULT_REMINDER_ITEMS,
+            weatherNames: MAGIC_GARDEN.WEATHER_NAMES
         });
     } catch (error) {
         console.error(`Error: ${error}`);

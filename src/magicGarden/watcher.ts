@@ -4,6 +4,7 @@ import { assertLiveDataIsFresh, fetchItemCatalog, fetchLiveSnapshot, fetchPrevio
 import { buildRareItemEmbed, buildShopOpeningEmbed, buildWeatherEmbed } from "./embeds";
 import { startReminderControls } from "./reminderControls";
 import { createReminderList, type ReminderList } from "./reminderList";
+import { ITEM_LIST, WEATHER_LIST } from "./reminderMessages";
 import { findOpenShopNames, findRareItems, hasRotated } from "./rotation";
 import type { LiveSnapshot, ItemCatalog, RareItem, Shop, WeatherDetails } from "./types";
 
@@ -21,6 +22,7 @@ export interface MagicGardenWatcherOptions {
   rareEggNames: readonly string[];
   reminderChannelId: string;
   defaultReminderItems: readonly string[];
+  weatherNames: readonly string[];
 }
 
 interface WatcherState {
@@ -35,6 +37,7 @@ interface WatcherContext {
   client: Client;
   options: MagicGardenWatcherOptions;
   reminderList: ReminderList;
+  weatherReminderList: ReminderList;
   state: WatcherState;
 }
 
@@ -89,13 +92,13 @@ async function loadPreviousStockTimes(state: WatcherState, shopName: string, ale
   return previousStockTimes;
 }
 
-async function alertWeather({ client, options, reminderList, state }: WatcherContext, weather: string | null): Promise<void> {
+async function alertWeather({ client, options, weatherReminderList, state }: WatcherContext, weather: string | null): Promise<void> {
   if (weather === null || weather === state.lastWeather) return;
   const isBaseline = state.lastWeather === null;
   if (!isBaseline && weather !== CALM_WEATHER) {
     const channel = await fetchSendableChannel(client, options.alertChannelId);
     const details = await loadWeatherDetails(state, weather);
-    await channel.send({ ...buildReminderPing(reminderList, [weather]), embeds: [buildWeatherEmbed(weather, details)] });
+    await channel.send({ ...buildReminderPing(weatherReminderList, [weather]), embeds: [buildWeatherEmbed(weather, details)] });
   }
   state.lastWeather = weather;
 }
@@ -187,9 +190,11 @@ export function startMagicGardenWatcher(client: Client, options: MagicGardenWatc
     announcedOpenShops: null,
     reportedErrors: new Map(),
   };
-  const reminderList = createReminderList(client, options.reminderChannelId, options.defaultReminderItems);
+  const reminderList = createReminderList(client, options.reminderChannelId, ITEM_LIST, options.defaultReminderItems);
+  const weatherReminderList = createReminderList(client, options.reminderChannelId, WEATHER_LIST, options.weatherNames);
   startReminderControls(client, reminderList);
-  const context: WatcherContext = { client, options, reminderList, state };
+  startReminderControls(client, weatherReminderList);
+  const context: WatcherContext = { client, options, reminderList, weatherReminderList, state };
   let isPolling = false;
 
   async function poll(): Promise<void> {
@@ -198,6 +203,7 @@ export function startMagicGardenWatcher(client: Client, options: MagicGardenWatc
 
     try {
       await runStep(state, "reminder list", () => reminderList.load());
+      await runStep(state, "weather reminder list", () => weatherReminderList.load());
       await runStep(state, "snapshot", async () => runAlertSteps(context, await fetchLiveSnapshot()));
     } finally {
       isPolling = false;

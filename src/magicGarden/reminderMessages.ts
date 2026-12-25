@@ -13,19 +13,39 @@ import {
 } from "discord.js";
 import { formatSubscribers, type ReminderSubscribers } from "./reminders";
 
-export const LIST_TITLE = "Magic Garden reminders";
+export interface ReminderListKind {
+  title: string;
+  intro: string;
+  menuPlaceholder: string;
+  idPrefix: string;
+  hasFixedEntries: boolean;
+}
+
+export const ITEM_LIST: ReminderListKind = {
+  title: "Magic Garden reminders",
+  intro: "Pick items to get pinged when they are in stock.",
+  menuPlaceholder: "Choose items",
+  idPrefix: "garden-reminders:",
+  hasFixedEntries: false,
+};
+export const WEATHER_LIST: ReminderListKind = {
+  title: "Magic Garden weather reminders",
+  intro: "Pick weather to get pinged when it starts.",
+  menuPlaceholder: "Choose weather",
+  idPrefix: "garden-weather:",
+  hasFixedEntries: true,
+};
 export const ITEM_NAME_FIELD_ID = "item-name";
-export const CONTROL_IDS = {
-  OWN_REMINDERS: "garden-reminders:own",
-  ADD_ITEM: "garden-reminders:add",
-  REMOVE_ITEM: "garden-reminders:remove",
-  PERSON_MENU: "garden-reminders:person",
-  ADD_ITEM_FORM: "garden-reminders:add-form",
-  REMOVE_MENU_PREFIX: "garden-reminders:remove-menu:",
-  ITEM_MENU_PREFIX: "garden-reminders:items:",
+export const CONTROLS = {
+  OWN_REMINDERS: "own",
+  ADD_ITEM: "add",
+  REMOVE_ITEM: "remove",
+  PERSON_MENU: "person",
+  ADD_ITEM_FORM: "add-form",
+  REMOVE_MENU_PREFIX: "remove-menu:",
+  ITEM_MENU_PREFIX: "items:",
 } as const;
 
-const LIST_INTRO = "Pick items or weather to get pinged when they show up.";
 const LIST_COLOR = 0x9c59d1;
 const MAX_DESCRIPTION_LENGTH = 4096;
 const MAX_OPTIONS_PER_MENU = 25;
@@ -46,30 +66,31 @@ function buildMenuRows(
   });
 }
 
-export function buildListMessage(subscribers: ReminderSubscribers): BaseMessageOptions {
+export function buildListMessage(kind: ReminderListKind, subscribers: ReminderSubscribers): BaseMessageOptions {
   if (subscribers.size > MAX_OPTIONS_PER_MENU * MAX_MENUS_PER_MESSAGE) throw new ReminderListFullError("Reminder list has more items than its menus can show");
-  const description = `${LIST_INTRO}\n\n${formatSubscribers(subscribers)}`;
+  const description = `${kind.intro}\n\n${formatSubscribers(subscribers)}`;
   if (description.length > MAX_DESCRIPTION_LENGTH) throw new ReminderListFullError("Reminder list text is over the Discord limit");
   const embed = new EmbedBuilder()
     .setColor(LIST_COLOR)
-    .setTitle(LIST_TITLE)
+    .setTitle(kind.title)
     .setDescription(description);
-  const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(CONTROL_IDS.OWN_REMINDERS).setLabel("My reminders").setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId(CONTROL_IDS.ADD_ITEM).setLabel("Add item").setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId(CONTROL_IDS.REMOVE_ITEM).setLabel("Remove item").setStyle(ButtonStyle.Secondary),
-  );
+  const ownRemindersButton = new ButtonBuilder().setCustomId(`${kind.idPrefix}${CONTROLS.OWN_REMINDERS}`).setLabel("My reminders").setStyle(ButtonStyle.Primary);
+  const editButtons = [
+    new ButtonBuilder().setCustomId(`${kind.idPrefix}${CONTROLS.ADD_ITEM}`).setLabel("Add item").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`${kind.idPrefix}${CONTROLS.REMOVE_ITEM}`).setLabel("Remove item").setStyle(ButtonStyle.Secondary),
+  ];
+  const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(ownRemindersButton, ...(kind.hasFixedEntries ? [] : editButtons));
   const personMenu = new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
-    new UserSelectMenuBuilder().setCustomId(CONTROL_IDS.PERSON_MENU).setPlaceholder("Set reminders for someone else"),
+    new UserSelectMenuBuilder().setCustomId(`${kind.idPrefix}${CONTROLS.PERSON_MENU}`).setPlaceholder("Set reminders for someone else"),
   );
   return { embeds: [embed], components: [buttons, personMenu] };
 }
 
-export function buildItemMenu(subscribers: ReminderSubscribers, userId: string): BaseMessageOptions {
+export function buildItemMenu(kind: ReminderListKind, subscribers: ReminderSubscribers, userId: string): BaseMessageOptions {
   const buildMenu = (menuIndex: number): StringSelectMenuBuilder =>
     new StringSelectMenuBuilder()
-      .setCustomId(`${CONTROL_IDS.ITEM_MENU_PREFIX}${userId}:${menuIndex}`)
-      .setPlaceholder("Choose items")
+      .setCustomId(`${kind.idPrefix}${CONTROLS.ITEM_MENU_PREFIX}${userId}:${menuIndex}`)
+      .setPlaceholder(kind.menuPlaceholder)
       .setMinValues(0);
   return {
     content: `Tick what to remind ${userMention(userId)} about. Untick to stop.`,
@@ -78,24 +99,24 @@ export function buildItemMenu(subscribers: ReminderSubscribers, userId: string):
   };
 }
 
-export function buildRemoveItemMenu(subscribers: ReminderSubscribers): BaseMessageOptions {
+export function buildRemoveItemMenu(kind: ReminderListKind, subscribers: ReminderSubscribers): BaseMessageOptions {
   const buildMenu = (menuIndex: number): StringSelectMenuBuilder =>
-    new StringSelectMenuBuilder().setCustomId(`${CONTROL_IDS.REMOVE_MENU_PREFIX}${menuIndex}`).setPlaceholder("Choose items to remove");
+    new StringSelectMenuBuilder().setCustomId(`${kind.idPrefix}${CONTROLS.REMOVE_MENU_PREFIX}${menuIndex}`).setPlaceholder("Choose items to remove");
   return {
     content: "Removing an item also removes everyone's reminders for it.",
     components: buildMenuRows(subscribers, buildMenu, () => false),
   };
 }
 
-export function buildAddItemForm(): ModalBuilder {
+export function buildAddItemForm(kind: ReminderListKind): ModalBuilder {
   const nameInput = new TextInputBuilder()
     .setCustomId(ITEM_NAME_FIELD_ID)
-    .setLabel("Item or weather name")
+    .setLabel("Item name")
     .setPlaceholder("Sunflower")
     .setStyle(TextInputStyle.Short)
     .setMaxLength(50);
   return new ModalBuilder()
-    .setCustomId(CONTROL_IDS.ADD_ITEM_FORM)
+    .setCustomId(`${kind.idPrefix}${CONTROLS.ADD_ITEM_FORM}`)
     .setTitle("Add item")
     .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(nameInput));
 }

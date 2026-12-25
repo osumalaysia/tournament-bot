@@ -53,10 +53,6 @@ export const MAGIC_GARDEN = {
     "Emberbloom Pod",
     "Mythical Egg",
     "Amber Egg",
-    "Amber Moon",
-    "Dawn",
-    "Thunderstorm",
-    "Snow",
-    "Rain",
   ] as string[],
+  WEATHER_NAMES: ["Amber Moon", "Dawn", "Thunderstorm", "Snow", "Rain"] as string[],
 }

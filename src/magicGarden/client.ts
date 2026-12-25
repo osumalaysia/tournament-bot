@@ -113,11 +113,6 @@ function parseMutation(mutationId: string, value: unknown): Mutation {
   return { name: readString(name) ?? mutationId, valueMultiplier: typeof coinMultiplier === "number" ? coinMultiplier : null };
 }
 
-export async function fetchWeatherNames(): Promise<string[]> {
-  const weathers = Object.values(await fetchJson("/data/weathers")).filter(isRecord);
-  return weathers.flatMap(({ name, mutator }) => (typeof name === "string" && isRecord(mutator) ? [name] : []));
-}
-
 function parseWeatherEndMs(events: unknown, weather: string): number | null {
   const latestEvent: unknown = Array.isArray(events) ? events[0] : null;
   if (!isRecord(latestEvent) || latestEvent.weather !== weather || latestEvent.in_progress !== true) return null;
