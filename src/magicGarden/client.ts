@@ -1,7 +1,10 @@
 import { MAGIC_GARDEN } from "../config";
-import type { LiveSnapshot, ItemCatalog, ItemDetails, Shop, ShopItem, WeatherDetails } from "./types";
+import type { LiveSnapshot, ItemCatalog, ItemDetails, Mutation, Shop, ShopItem, WeatherDetails } from "./types";
 
 const REQUEST_TIMEOUT_MS = 10_000;
+const STOCK_HISTORY_START = "2025-07-01";
+const CURRENT_RESTOCK_WINDOW_MS = 4 * 60_000;
+const WEATHER_DURATION_MS = 10 * 60_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -63,14 +66,14 @@ export async function fetchLiveSnapshot(): Promise<LiveSnapshot> {
 function parseItemDetails(value: unknown): ItemDetails | null {
   if (!isRecord(value)) return null;
   const { rarity, coinPrice, sprite } = value;
-  if (typeof rarity !== "string" || typeof coinPrice !== "number") return null;
-  return { rarity, priceInCoins: coinPrice, spriteUrl: readString(sprite) };
+  if (typeof rarity !== "string") return null;
+  return { rarity, priceInCoins: typeof coinPrice === "number" ? coinPrice : null, spriteUrl: readString(sprite) };
 }
 
 async function fetchItemEntries(): Promise<[string, unknown][]> {
-  const [plants, eggs] = await Promise.all([fetchJson("/data/plants"), fetchJson("/data/eggs")]);
-  const seedEntries = Object.entries(plants).map(([plantName, plant]): [string, unknown] => [plantName, isRecord(plant) ? plant.seed : null]);
-  return [...seedEntries, ...Object.entries(eggs)];
+  const [plants, ...otherCatalogs] = await Promise.all(["/data/plants", "/data/eggs", "/data/items", "/data/decors"].map(fetchJson));
+  const seedEntries = Object.entries(plants ?? {}).map(([plantName, plant]): [string, unknown] => [plantName, isRecord(plant) ? plant.seed : null]);
+  return [...seedEntries, ...otherCatalogs.flatMap((catalog) => Object.entries(catalog))];
 }
 
 export async function fetchItemCatalog(): Promise<ItemCatalog> {
@@ -91,13 +94,47 @@ export async function fetchSoldItemNames(): Promise<string[]> {
   return (await fetchItemEntries()).flatMap(([, item]) => parseSoldItemName(item));
 }
 
+export async function assertLiveDataIsFresh(): Promise<void> {
+  const { stale: isStale } = await fetchJson("/live/health");
+  if (isStale === true) throw new Error("Magic Garden API is serving old shop data, alerts may be missed");
+}
+
+export async function fetchPreviousStockTimeMs(shopName: string, itemName: string): Promise<number | null> {
+  const query = new URLSearchParams({ shop: shopName, ids: itemName, from: STOCK_HISTORY_START, order: "desc", limit: "2" });
+  const { events } = await fetchJson(`/stats/items/events?${query}`);
+  if (!Array.isArray(events)) return null;
+  const currentRestockStartMs = Date.now() - CURRENT_RESTOCK_WINDOW_MS;
+  const stockTimesMs = events.filter(isRecord).flatMap(({ restocked_at: restockedAtMs }) => (typeof restockedAtMs === "number" ? [restockedAtMs] : []));
+  return stockTimesMs.find((stockTimeMs) => stockTimeMs < currentRestockStartMs) ?? null;
+}
+
+function parseMutation(mutationId: string, value: unknown): Mutation {
+  const { name, coinMultiplier } = isRecord(value) ? value : {};
+  return { name: readString(name) ?? mutationId, valueMultiplier: typeof coinMultiplier === "number" ? coinMultiplier : null };
+}
+
+export async function fetchWeatherNames(): Promise<string[]> {
+  const weathers = Object.values(await fetchJson("/data/weathers")).filter(isRecord);
+  return weathers.flatMap(({ name, mutator }) => (typeof name === "string" && isRecord(mutator) ? [name] : []));
+}
+
+function parseWeatherEndMs(events: unknown, weather: string): number | null {
+  const latestEvent: unknown = Array.isArray(events) ? events[0] : null;
+  if (!isRecord(latestEvent) || latestEvent.weather !== weather || latestEvent.in_progress !== true) return null;
+  return typeof latestEvent.started_at === "number" ? latestEvent.started_at + WEATHER_DURATION_MS : null;
+}
+
 export async function fetchWeatherDetails(weather: string): Promise<WeatherDetails> {
-  const [{ now }, weatherCatalog] = await Promise.all([fetchJson("/weather-station/now"), fetchJson("/data/weathers")]);
+  const [{ events }, weatherCatalog, mutationCatalog] = await Promise.all([
+    fetchJson("/stats/weather/events?order=desc&limit=1"),
+    fetchJson("/data/weathers"),
+    fetchJson("/data/mutations"),
+  ]);
   const catalogEntry = Object.values(weatherCatalog).filter(isRecord).find(({ name }) => name === weather);
-  const isStillActive = isRecord(now) && now.weather === weather;
+  const mutationId = isRecord(catalogEntry?.mutator) ? readString(catalogEntry.mutator.mutation) : null;
   return {
-    mutation: isRecord(catalogEntry?.mutator) ? readString(catalogEntry.mutator.mutation) : null,
-    endsAtMs: isStillActive && typeof now.ended_at === "number" ? now.ended_at : null,
+    mutation: mutationId === null ? null : parseMutation(mutationId, mutationCatalog[mutationId]),
+    endsAtMs: parseWeatherEndMs(events, weather),
     spriteUrl: readString(catalogEntry?.sprite),
   };
 }

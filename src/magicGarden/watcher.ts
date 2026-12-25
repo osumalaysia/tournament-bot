@@ -1,15 +1,14 @@
 import { roleMention, userMention, type BaseMessageOptions, type Client, type SendableChannels } from "discord.js";
 import { logErrorToDiscord } from "../utils/errorLogger";
-import { fetchLiveSnapshot, fetchItemCatalog, fetchWeatherDetails } from "./client";
+import { assertLiveDataIsFresh, fetchItemCatalog, fetchLiveSnapshot, fetchPreviousStockTimeMs, fetchWeatherDetails } from "./client";
 import { buildRareItemEmbed, buildShopOpeningEmbed, buildWeatherEmbed } from "./embeds";
 import { startReminderControls } from "./reminderControls";
 import { createReminderList, type ReminderList } from "./reminderList";
 import { findOpenShopNames, findRareItems, hasRotated } from "./rotation";
-import type { LiveSnapshot, ItemCatalog, Shop, ShopItem, WeatherDetails } from "./types";
+import type { LiveSnapshot, ItemCatalog, RareItem, Shop, WeatherDetails } from "./types";
 
 const CALM_WEATHER = "Clear Skies";
 const ANNOUNCED_SHOP_NAMES = ["dawn", "amber"];
-const CATALOGED_ITEM_TYPES = ["Seed", "Egg"];
 const MAX_EMBEDS_PER_MESSAGE = 10;
 const MAX_PINGS_PER_MESSAGE = 80;
 const UNKNOWN_WEATHER_DETAILS: WeatherDetails = { mutation: null, endsAtMs: null, spriteUrl: null };
@@ -61,7 +60,7 @@ async function fetchSendableChannel(client: Client, channelId: string): Promise<
 
 async function loadItemCatalog(state: WatcherState, shop: Shop): Promise<ItemCatalog> {
   const { itemCatalog } = state;
-  const isStale = shop.items.some(({ itemType, name }) => itemType !== null && CATALOGED_ITEM_TYPES.includes(itemType) && !itemCatalog?.has(name));
+  const isStale = shop.items.some(({ name }) => !itemCatalog?.has(name));
   if (itemCatalog && !isStale) return itemCatalog;
   await runStep(state, "item catalog", async () => {
     state.itemCatalog = await fetchItemCatalog();
@@ -78,25 +77,37 @@ async function loadWeatherDetails(state: WatcherState, weather: string): Promise
   return details;
 }
 
-async function alertWeather({ client, options, state }: WatcherContext, weather: string | null): Promise<void> {
+async function loadPreviousStockTimes(state: WatcherState, shopName: string, alertItems: readonly RareItem[]): Promise<Map<string, number | null>> {
+  const previousStockTimes = new Map<string, number | null>();
+  await runStep(state, "stock history", async () => {
+    await Promise.all(
+      alertItems.map(async ({ shopItem }) => {
+        previousStockTimes.set(shopItem.name, await fetchPreviousStockTimeMs(shopName, shopItem.name));
+      }),
+    );
+  });
+  return previousStockTimes;
+}
+
+async function alertWeather({ client, options, reminderList, state }: WatcherContext, weather: string | null): Promise<void> {
   if (weather === null || weather === state.lastWeather) return;
   const isBaseline = state.lastWeather === null;
   if (!isBaseline && weather !== CALM_WEATHER) {
     const channel = await fetchSendableChannel(client, options.alertChannelId);
     const details = await loadWeatherDetails(state, weather);
-    await channel.send({ embeds: [buildWeatherEmbed(weather, details)] });
+    await channel.send({ ...buildReminderPing(reminderList, [weather]), embeds: [buildWeatherEmbed(weather, details)] });
   }
   state.lastWeather = weather;
 }
 
-function buildSubscriberPing(reminderList: ReminderList, shopItems: readonly ShopItem[], roleIds: readonly string[] = []): Pick<BaseMessageOptions, "content" | "allowedMentions"> {
+function buildReminderPing(reminderList: ReminderList, names: readonly string[], roleIds: readonly string[] = []): Pick<BaseMessageOptions, "content" | "allowedMentions"> {
   const subscribers = reminderList.getSubscribers();
-  const subscriberIds = [...new Set(shopItems.flatMap(({ displayName }) => subscribers?.get(displayName) ?? []))].slice(0, MAX_PINGS_PER_MESSAGE);
+  const subscriberIds = [...new Set(names.flatMap((name) => subscribers?.get(name) ?? []))].slice(0, MAX_PINGS_PER_MESSAGE);
   const mentions = [...roleIds.map((roleId) => roleMention(roleId)), ...subscriberIds.map((userId) => userMention(userId))];
   return { content: mentions.join(" "), allowedMentions: { users: subscriberIds, roles: roleIds } };
 }
 
-async function sendRareItemAlert(context: WatcherContext, shop: Shop): Promise<void> {
+async function sendRareItemAlert(context: WatcherContext, shopName: string, shop: Shop): Promise<void> {
   const { client, options, reminderList, state } = context;
   const itemCatalog = await loadItemCatalog(state, shop);
   const subscribers = reminderList.getSubscribers() ?? new Map<string, readonly string[]>();
@@ -105,13 +116,14 @@ async function sendRareItemAlert(context: WatcherContext, shop: Shop): Promise<v
   if (alertItems.length === 0) return;
   const rareShopItems = findRareItems(shop, itemCatalog, options.rareRarities, options.rareEggNames).map(({ shopItem }) => shopItem);
 
+  const previousStockTimes = await loadPreviousStockTimes(state, shopName, alertItems);
   const channel = await fetchSendableChannel(client, options.alertChannelId);
   for (let start = 0; start < alertItems.length; start += MAX_EMBEDS_PER_MESSAGE) {
     const messageItems = alertItems.slice(start, start + MAX_EMBEDS_PER_MESSAGE);
-    const embeds = messageItems.map((alertItem) => buildRareItemEmbed(alertItem, shop.nextRestockAtMs));
+    const embeds = messageItems.map((alertItem) => buildRareItemEmbed(alertItem, shop.nextRestockAtMs, previousStockTimes.get(alertItem.shopItem.name) ?? null));
     const messageShopItems = messageItems.map(({ shopItem }) => shopItem);
     const hasRareItem = messageShopItems.some((shopItem) => rareShopItems.includes(shopItem));
-    const ping = buildSubscriberPing(reminderList, messageShopItems, hasRareItem ? [options.rareItemRoleId] : []);
+    const ping = buildReminderPing(reminderList, messageShopItems.map(({ displayName }) => displayName), hasRareItem ? [options.rareItemRoleId] : []);
     await channel.send({ ...ping, embeds });
   }
 }
@@ -132,7 +144,7 @@ async function alertRareItems(context: WatcherContext, shops: LiveSnapshot["shop
     if (!shop.isOpen) {
       alertedRestocks.set(shopName, null);
     } else if (hasRotated(alertedRestocks.get(shopName), shop)) {
-      await sendRareItemAlert(context, shop);
+      await sendRareItemAlert(context, shopName, shop);
       alertedRestocks.set(shopName, shop.nextRestockAtMs);
     }
   }
@@ -149,7 +161,7 @@ async function announceShopOpenings({ client, options, reminderList, state }: Wa
     if (!shop || announcedOpenShops.has(shopName)) continue;
     const itemCatalog = await loadItemCatalog(state, shop);
     const channel = await fetchSendableChannel(client, options.alertChannelId);
-    await channel.send({ ...buildSubscriberPing(reminderList, shop.items), embeds: [buildShopOpeningEmbed(shop, shopName, itemCatalog)] });
+    await channel.send({ ...buildReminderPing(reminderList, shop.items.map(({ displayName }) => displayName)), embeds: [buildShopOpeningEmbed(shop, shopName, itemCatalog)] });
     announcedOpenShops.add(shopName);
   }
 }
@@ -159,6 +171,7 @@ async function runAlertSteps(context: WatcherContext, snapshot: LiveSnapshot): P
   await runStep(state, "weather alert", () => alertWeather(context, snapshot.weather));
   await runStep(state, "rare item alert", () => alertRareItems(context, snapshot.shops));
   await runStep(state, "shop opening", () => announceShopOpenings(context, snapshot.shops));
+  await runStep(state, "data freshness", assertLiveDataIsFresh);
 }
 
 export function startMagicGardenWatcher(client: Client, options: MagicGardenWatcherOptions): void {

@@ -62,15 +62,21 @@ export function buildShopOpeningEmbed(shop: Shop, shopName: string, itemCatalog:
   return embed.setDescription(`Closes ${formatRelativeTime(shop.nextRestockAtMs)}`);
 }
 
-export function buildRareItemEmbed(rareItem: RareItem, nextRestockAtMs: number | null): EmbedBuilder {
+export function buildRareItemEmbed(rareItem: RareItem, nextRestockAtMs: number | null, previousStockTimeMs: number | null): EmbedBuilder {
   const { shopItem, details } = rareItem;
   const embed = buildBaseEmbed(RARE_ITEM_COLOR, `${shopItem.displayName} is in stock`)
     .setThumbnail(details.spriteUrl)
     .addFields(
       { name: "Rarity", value: details.rarity, inline: true },
       { name: "Stock", value: String(shopItem.stock), inline: true },
-      { name: "Price", value: `${details.priceInCoins.toLocaleString("en-US")} coins`, inline: true },
     );
+
+  if (details.priceInCoins !== null) {
+    embed.addFields({ name: "Price", value: `${details.priceInCoins.toLocaleString("en-US")} coins`, inline: true });
+  }
+  if (previousStockTimeMs !== null) {
+    embed.addFields({ name: "Last in stock", value: formatRelativeTime(previousStockTimeMs), inline: true });
+  }
 
   if (nextRestockAtMs === null) return embed;
   return embed.setDescription(`Buy it before the shop restocks ${formatRelativeTime(nextRestockAtMs)}`);
@@ -81,8 +87,11 @@ export function buildWeatherEmbed(weather: string, details: WeatherDetails): Emb
 
   if (details.mutation !== null) {
     embed
-      .setDescription(`Crops can turn ${details.mutation} while it lasts.`)
-      .addFields({ name: "Mutation", value: details.mutation, inline: true });
+      .setDescription(`Crops can turn ${details.mutation.name} while it lasts.`)
+      .addFields({ name: "Mutation", value: details.mutation.name, inline: true });
+    if (details.mutation.valueMultiplier !== null) {
+      embed.addFields({ name: "Crop value", value: `x${details.mutation.valueMultiplier}`, inline: true });
+    }
   }
   if (details.endsAtMs !== null) {
     embed.addFields({ name: "Ends", value: formatRelativeTime(details.endsAtMs), inline: true });

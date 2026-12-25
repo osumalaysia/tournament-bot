@@ -12,7 +12,7 @@ import {
 } from "discord.js";
 import { CONFIG } from "../config";
 import { logErrorToDiscord } from "../utils/errorLogger";
-import { fetchSoldItemNames } from "./client";
+import { fetchSoldItemNames, fetchWeatherNames } from "./client";
 import type { ReminderList } from "./reminderList";
 import { CONTROL_IDS, ITEM_NAME_FIELD_ID, ReminderListFullError, buildAddItemForm, buildItemMenu, buildRemoveItemMenu } from "./reminderMessages";
 import { addItem, findMatchingItemNames, removeItems, setUserItems, type ReminderSubscribers } from "./reminders";
@@ -72,9 +72,10 @@ async function saveMenuChoice(interaction: StringSelectMenuInteraction, reminder
 
 async function saveNewItem(interaction: ModalSubmitInteraction, reminderList: ReminderList): Promise<string> {
   if (!canManageList(interaction)) return OWNER_ONLY;
-  const matches = findMatchingItemNames(await fetchSoldItemNames(), interaction.fields.getTextInputValue(ITEM_NAME_FIELD_ID));
+  const knownNames = (await Promise.all([fetchSoldItemNames(), fetchWeatherNames()])).flat();
+  const matches = findMatchingItemNames(knownNames, interaction.fields.getTextInputValue(ITEM_NAME_FIELD_ID));
   const [itemName] = matches;
-  if (!itemName) return "No seed or egg sold in the game has that name.";
+  if (!itemName) return "No item or weather in the game has that name.";
   if (matches.length > 1) return `Which one? Type the full name: ${matches.slice(0, MAX_SUGGESTIONS).join(", ")}.`;
 
   if (reminderList.getSubscribers()?.has(itemName)) return `${itemName} is already on the list.`;

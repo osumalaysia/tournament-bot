@@ -18,14 +18,19 @@ export interface LiveSnapshot {
 
 export interface ItemDetails {
   rarity: string;
-  priceInCoins: number;
+  priceInCoins: number | null;
   spriteUrl: string | null;
 }
 
 export type ItemCatalog = ReadonlyMap<string, ItemDetails>;
 
+export interface Mutation {
+  name: string;
+  valueMultiplier: number | null;
+}
+
 export interface WeatherDetails {
-  mutation: string | null;
+  mutation: Mutation | null;
   endsAtMs: number | null;
   spriteUrl: string | null;
 }

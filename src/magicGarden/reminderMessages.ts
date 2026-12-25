@@ -25,10 +25,11 @@ export const CONTROL_IDS = {
   ITEM_MENU_PREFIX: "garden-reminders:items:",
 } as const;
 
-const LIST_INTRO = "Pick items to get pinged when they are in stock.";
+const LIST_INTRO = "Pick items or weather to get pinged when they show up.";
 const LIST_COLOR = 0x9c59d1;
 const MAX_DESCRIPTION_LENGTH = 4096;
 const MAX_OPTIONS_PER_MENU = 25;
+const MAX_MENUS_PER_MESSAGE = 5;
 
 export class ReminderListFullError extends Error {}
 
@@ -46,6 +47,7 @@ function buildMenuRows(
 }
 
 export function buildListMessage(subscribers: ReminderSubscribers): BaseMessageOptions {
+  if (subscribers.size > MAX_OPTIONS_PER_MENU * MAX_MENUS_PER_MESSAGE) throw new ReminderListFullError("Reminder list has more items than its menus can show");
   const description = `${LIST_INTRO}\n\n${formatSubscribers(subscribers)}`;
   if (description.length > MAX_DESCRIPTION_LENGTH) throw new ReminderListFullError("Reminder list text is over the Discord limit");
   const embed = new EmbedBuilder()
@@ -70,7 +72,7 @@ export function buildItemMenu(subscribers: ReminderSubscribers, userId: string):
       .setPlaceholder("Choose items")
       .setMinValues(0);
   return {
-    content: `Tick the items to remind ${userMention(userId)} about. Untick to stop.`,
+    content: `Tick what to remind ${userMention(userId)} about. Untick to stop.`,
     components: buildMenuRows(subscribers, buildMenu, (userIds) => userIds.includes(userId)),
     allowedMentions: { parse: [] },
   };
@@ -88,7 +90,7 @@ export function buildRemoveItemMenu(subscribers: ReminderSubscribers): BaseMessa
 export function buildAddItemForm(): ModalBuilder {
   const nameInput = new TextInputBuilder()
     .setCustomId(ITEM_NAME_FIELD_ID)
-    .setLabel("Seed or egg name")
+    .setLabel("Item or weather name")
     .setPlaceholder("Sunflower")
     .setStyle(TextInputStyle.Short)
     .setMaxLength(50);
