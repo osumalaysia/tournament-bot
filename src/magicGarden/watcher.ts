@@ -1,4 +1,4 @@
-import { userMention, type BaseMessageOptions, type Client, type SendableChannels } from "discord.js";
+import { roleMention, userMention, type BaseMessageOptions, type Client, type SendableChannels } from "discord.js";
 import { logErrorToDiscord } from "../utils/errorLogger";
 import { fetchLiveSnapshot, fetchItemCatalog, fetchWeatherDetails } from "./client";
 import { buildRareItemEmbed, buildShopOpeningEmbed, buildWeatherEmbed } from "./embeds";
@@ -17,6 +17,7 @@ const UNKNOWN_WEATHER_DETAILS: WeatherDetails = { mutation: null, endsAtMs: null
 export interface MagicGardenWatcherOptions {
   alertChannelId: string;
   intervalMs: number;
+  rareItemRoleId: string;
   rareRarities: readonly string[];
   rareEggNames: readonly string[];
   reminderChannelId: string;
@@ -88,10 +89,11 @@ async function alertWeather({ client, options, state }: WatcherContext, weather:
   state.lastWeather = weather;
 }
 
-function buildSubscriberPing(reminderList: ReminderList, shopItems: readonly ShopItem[]): Pick<BaseMessageOptions, "content" | "allowedMentions"> {
+function buildSubscriberPing(reminderList: ReminderList, shopItems: readonly ShopItem[], roleIds: readonly string[] = []): Pick<BaseMessageOptions, "content" | "allowedMentions"> {
   const subscribers = reminderList.getSubscribers();
   const subscriberIds = [...new Set(shopItems.flatMap(({ displayName }) => subscribers?.get(displayName) ?? []))].slice(0, MAX_PINGS_PER_MESSAGE);
-  return { content: subscriberIds.map((userId) => userMention(userId)).join(" "), allowedMentions: { users: subscriberIds } };
+  const mentions = [...roleIds.map((roleId) => roleMention(roleId)), ...subscriberIds.map((userId) => userMention(userId))];
+  return { content: mentions.join(" "), allowedMentions: { users: subscriberIds, roles: roleIds } };
 }
 
 async function sendRareItemAlert(context: WatcherContext, shop: Shop): Promise<void> {
@@ -99,15 +101,17 @@ async function sendRareItemAlert(context: WatcherContext, shop: Shop): Promise<v
   const itemCatalog = await loadItemCatalog(state, shop);
   const subscribers = reminderList.getSubscribers() ?? new Map<string, readonly string[]>();
   const requestedItemNames = [...subscribers].filter(([, userIds]) => userIds.length).map(([itemName]) => itemName);
-  const rareItemNames = [...options.rareEggNames, ...requestedItemNames];
-  const rareItems = findRareItems(shop, itemCatalog, options.rareRarities, rareItemNames);
-  if (rareItems.length === 0) return;
+  const alertItems = findRareItems(shop, itemCatalog, options.rareRarities, [...options.rareEggNames, ...requestedItemNames]);
+  if (alertItems.length === 0) return;
+  const rareShopItems = findRareItems(shop, itemCatalog, options.rareRarities, options.rareEggNames).map(({ shopItem }) => shopItem);
 
   const channel = await fetchSendableChannel(client, options.alertChannelId);
-  for (let start = 0; start < rareItems.length; start += MAX_EMBEDS_PER_MESSAGE) {
-    const messageItems = rareItems.slice(start, start + MAX_EMBEDS_PER_MESSAGE);
-    const embeds = messageItems.map((rareItem) => buildRareItemEmbed(rareItem, shop.nextRestockAtMs));
-    const ping = buildSubscriberPing(reminderList, messageItems.map(({ shopItem }) => shopItem));
+  for (let start = 0; start < alertItems.length; start += MAX_EMBEDS_PER_MESSAGE) {
+    const messageItems = alertItems.slice(start, start + MAX_EMBEDS_PER_MESSAGE);
+    const embeds = messageItems.map((alertItem) => buildRareItemEmbed(alertItem, shop.nextRestockAtMs));
+    const messageShopItems = messageItems.map(({ shopItem }) => shopItem);
+    const hasRareItem = messageShopItems.some((shopItem) => rareShopItems.includes(shopItem));
+    const ping = buildSubscriberPing(reminderList, messageShopItems, hasRareItem ? [options.rareItemRoleId] : []);
     await channel.send({ ...ping, embeds });
   }
 }

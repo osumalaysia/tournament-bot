@@ -40,6 +40,7 @@ export const MAGIC_GARDEN = {
   GAME_URL: "https://magicgarden.gg",
   CHECK_INTERVAL_MS: 15_000,
   ALERT_CHANNEL_ID: "563707275592728589",
+  RARE_ITEM_ROLE_ID: "1586038038277128192",
   RARE_RARITIES: ["Divine", "Celestial"] as string[],
   RARE_EGG_NAMES: ["MythicalEgg", "FrostlightEgg"] as string[],
   REMINDER_CHANNEL_ID: "1586054641970319430",
