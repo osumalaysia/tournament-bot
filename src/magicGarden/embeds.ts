@@ -3,7 +3,6 @@ import { MAGIC_GARDEN } from "../config";
 import type { RareItem, ItemCatalog, ItemDetails, Shop, ShopItem, WeatherDetails } from "./types";
 
 const AUTHOR_NAME = "Magic Garden";
-const RESTOCK_COLOR = 0x4caf50;
 const RARE_ITEM_COLOR = 0xf1c40f;
 const WEATHER_COLOR = 0x9c59d1;
 const UNKNOWN_RARITY = "Other";
@@ -45,36 +44,22 @@ function buildRarityFields(sortedItems: StockedItem[]): APIEmbedField[] {
   });
 }
 
-interface StockEmbedStyle {
-  color: number;
-  title: string;
-  timeLabel: string;
-}
-
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function buildStockEmbed(shop: Shop, itemCatalog: ItemCatalog, style: StockEmbedStyle): EmbedBuilder {
+export function buildShopOpeningEmbed(shop: Shop, shopName: string, itemCatalog: ItemCatalog): EmbedBuilder {
   const sortedItems = shop.items
     .filter((shopItem) => shopItem.stock > 0)
     .map((shopItem) => ({ shopItem, details: itemCatalog.get(shopItem.name) }))
     .sort(compareRarestThenPriciest);
-  const embed = buildBaseEmbed(style.color, style.title)
+  const embed = buildBaseEmbed(WEATHER_COLOR, `${capitalize(shopName)} shop is open`)
     .setThumbnail(sortedItems[0]?.details?.spriteUrl ?? null)
     .addFields(buildRarityFields(sortedItems));
 
   if (!sortedItems.length) return embed.setDescription("Nothing in stock");
   if (shop.nextRestockAtMs === null) return embed;
-  return embed.setDescription(`${style.timeLabel} ${formatRelativeTime(shop.nextRestockAtMs)}`);
-}
-
-export function buildShopRestockEmbed(shop: Shop, itemCatalog: ItemCatalog): EmbedBuilder {
-  return buildStockEmbed(shop, itemCatalog, { color: RESTOCK_COLOR, title: "Seed shop restocked", timeLabel: "Next restock" });
-}
-
-export function buildShopOpeningEmbed(shop: Shop, shopName: string, itemCatalog: ItemCatalog): EmbedBuilder {
-  return buildStockEmbed(shop, itemCatalog, { color: WEATHER_COLOR, title: `${capitalize(shopName)} shop is open`, timeLabel: "Closes" });
+  return embed.setDescription(`Closes ${formatRelativeTime(shop.nextRestockAtMs)}`);
 }
 
 export function buildRareItemEmbed(rareItem: RareItem, shopName: string, nextRestockAtMs: number | null): EmbedBuilder {

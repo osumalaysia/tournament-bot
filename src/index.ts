@@ -80,7 +80,6 @@ client.on("error", (error: unknown) => {
         });
         startMagicGardenWatcher(client, {
             alertChannelId: MAGIC_GARDEN.ALERT_CHANNEL_ID,
-            shopChannelId: MAGIC_GARDEN.SHOP_CHANNEL_ID,
             intervalMs: MAGIC_GARDEN.CHECK_INTERVAL_MS,
             rareRarities: MAGIC_GARDEN.RARE_RARITIES,
             rareEggNames: MAGIC_GARDEN.RARE_EGG_NAMES

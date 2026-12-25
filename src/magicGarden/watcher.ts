@@ -1,19 +1,11 @@
-import {
-  DiscordAPIError,
-  RESTJSONErrorCodes,
-  type Client,
-  type Message,
-  type MessageCreateOptions,
-  type SendableChannels,
-} from "discord.js";
+import type { Client, SendableChannels } from "discord.js";
 import { logErrorToDiscord } from "../utils/errorLogger";
 import { fetchLiveSnapshot, fetchItemCatalog, fetchWeatherDetails } from "./client";
-import { buildRareItemEmbed, buildShopOpeningEmbed, buildShopRestockEmbed, buildWeatherEmbed } from "./embeds";
+import { buildRareItemEmbed, buildShopOpeningEmbed, buildWeatherEmbed } from "./embeds";
 import { findOpenShopNames, findRareItems, hasRotated } from "./rotation";
 import type { LiveSnapshot, ItemCatalog, Shop, WeatherDetails } from "./types";
 
 const CALM_WEATHER = "Clear Skies";
-const BOARD_SHOP_NAME = "seed";
 const ANNOUNCED_SHOP_NAMES = ["dawn", "amber"];
 const CATALOGED_ITEM_TYPES = ["Seed", "Egg"];
 const MAX_EMBEDS_PER_MESSAGE = 10;
@@ -21,7 +13,6 @@ const UNKNOWN_WEATHER_DETAILS: WeatherDetails = { mutation: null, endsAtMs: null
 
 export interface MagicGardenWatcherOptions {
   alertChannelId: string;
-  shopChannelId: string;
   intervalMs: number;
   rareRarities: readonly string[];
   rareEggNames: readonly string[];
@@ -32,12 +23,8 @@ interface WatcherState {
   lastWeather: string | null;
   alertedRestocks: Map<string, number | null> | null;
   announcedOpenShops: Set<string> | null;
-  boardRestockAtMs: number | null;
-  boardMessage: Message | null;
   reportedErrors: Map<string, string>;
 }
-
-type BoardPayload = Required<Pick<MessageCreateOptions, "embeds">>;
 
 interface WatcherContext {
   client: Client;
@@ -132,30 +119,6 @@ async function alertRareItems(context: WatcherContext, shops: LiveSnapshot["shop
   }
 }
 
-async function editBoardMessage(boardMessage: Message, payload: BoardPayload): Promise<boolean> {
-  try {
-    await boardMessage.edit(payload);
-    return true;
-  } catch (error) {
-    if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMessage) return false;
-    throw error;
-  }
-}
-
-async function updateShopBoard({ client, options, state }: WatcherContext, shop: Shop | undefined): Promise<void> {
-  if (!shop) return;
-  if (!shop.isOpen) state.boardRestockAtMs = null;
-  if (!hasRotated(state.boardRestockAtMs, shop)) return;
-
-  const payload = { embeds: [buildShopRestockEmbed(shop, await loadItemCatalog(state, shop))] };
-  const isEdited = state.boardMessage !== null && (await editBoardMessage(state.boardMessage, payload));
-  if (!isEdited) {
-    const channel = await fetchSendableChannel(client, options.shopChannelId);
-    state.boardMessage = await channel.send(payload);
-  }
-  state.boardRestockAtMs = shop.nextRestockAtMs;
-}
-
 async function announceShopOpenings({ client, options, state }: WatcherContext, shops: LiveSnapshot["shops"]): Promise<void> {
   const openShopNames = findOpenShopNames(shops, ANNOUNCED_SHOP_NAMES);
   const previouslyAnnounced = state.announcedOpenShops ?? new Set(openShopNames);
@@ -173,19 +136,14 @@ async function announceShopOpenings({ client, options, state }: WatcherContext, 
 }
 
 async function runAlertSteps(context: WatcherContext, snapshot: LiveSnapshot): Promise<void> {
-  const { options, state } = context;
-  if (options.alertChannelId) {
-    await runStep(state, "weather alert", () => alertWeather(context, snapshot.weather));
-    await runStep(state, "rare item alert", () => alertRareItems(context, snapshot.shops));
-    await runStep(state, "shop opening", () => announceShopOpenings(context, snapshot.shops));
-  }
-  if (options.shopChannelId) {
-    await runStep(state, "shop board", () => updateShopBoard(context, snapshot.shops[BOARD_SHOP_NAME]));
-  }
+  const { state } = context;
+  await runStep(state, "weather alert", () => alertWeather(context, snapshot.weather));
+  await runStep(state, "rare item alert", () => alertRareItems(context, snapshot.shops));
+  await runStep(state, "shop opening", () => announceShopOpenings(context, snapshot.shops));
 }
 
 export function startMagicGardenWatcher(client: Client, options: MagicGardenWatcherOptions): void {
-  if (!options.alertChannelId && !options.shopChannelId) {
+  if (!options.alertChannelId) {
     console.warn("[magic garden] No channel ID configured, watcher will not start.");
     return;
   }
@@ -195,8 +153,6 @@ export function startMagicGardenWatcher(client: Client, options: MagicGardenWatc
     lastWeather: null,
     alertedRestocks: null,
     announcedOpenShops: null,
-    boardRestockAtMs: null,
-    boardMessage: null,
     reportedErrors: new Map(),
   };
   const context: WatcherContext = { client, options, state };
