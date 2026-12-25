@@ -1,21 +1,20 @@
 import { userMention } from "discord.js";
 
-const NOBODY_TEXT = "Nobody yet";
-const ITEM_LINE_PATTERN = /^\*\*(.+?)\*\* (.*)$/;
+const ITEM_LINE_PATTERN = /^\*\*(.+?)\*\*(?: (.*))?$/;
 const USER_MENTION_PATTERN = /<@!?(\d+)>/g;
 
 export type ReminderSubscribers = ReadonlyMap<string, readonly string[]>;
 
-export function formatSubscribers(subscribers: ReminderSubscribers): string {
+export function formatSubscribers(subscribers: ReminderSubscribers, nobodyText: string): string {
   return [...subscribers]
-    .map(([itemName, userIds]) => `**${itemName}** ${userIds.map((userId) => userMention(userId)).join(" ") || NOBODY_TEXT}`)
+    .map(([itemName, userIds]) => `**${itemName}** ${userIds.map((userId) => userMention(userId)).join(" ") || nobodyText}`.trimEnd())
     .join("\n");
 }
 
 export function parseSubscribers(listText: string): ReminderSubscribers {
   const entries = listText.split("\n").flatMap((line): [string, string[]][] => {
-    const [, itemName, peopleText] = line.match(ITEM_LINE_PATTERN) ?? [];
-    if (!itemName || !peopleText) return [];
+    const [, itemName, peopleText = ""] = line.match(ITEM_LINE_PATTERN) ?? [];
+    if (!itemName) return [];
     return [[itemName, [...peopleText.matchAll(USER_MENTION_PATTERN)].flatMap(([, userId]) => userId ?? [])]];
   });
   return new Map(entries);

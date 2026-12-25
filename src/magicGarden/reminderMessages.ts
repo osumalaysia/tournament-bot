@@ -8,9 +8,11 @@ import {
   TextInputBuilder,
   TextInputStyle,
   UserSelectMenuBuilder,
+  roleMention,
   userMention,
   type BaseMessageOptions,
 } from "discord.js";
+import { MAGIC_GARDEN } from "../config";
 import { formatSubscribers, type ReminderSubscribers } from "./reminders";
 
 export interface ReminderListKind {
@@ -19,6 +21,7 @@ export interface ReminderListKind {
   menuPlaceholder: string;
   idPrefix: string;
   hasFixedEntries: boolean;
+  hasPeople: boolean;
 }
 
 export const ITEM_LIST: ReminderListKind = {
@@ -27,6 +30,7 @@ export const ITEM_LIST: ReminderListKind = {
   menuPlaceholder: "Choose items",
   idPrefix: "garden-reminders:",
   hasFixedEntries: false,
+  hasPeople: true,
 };
 export const WEATHER_LIST: ReminderListKind = {
   title: "Magic Garden weather reminders",
@@ -34,6 +38,15 @@ export const WEATHER_LIST: ReminderListKind = {
   menuPlaceholder: "Choose weather",
   idPrefix: "garden-weather:",
   hasFixedEntries: true,
+  hasPeople: true,
+};
+export const ROLE_PING_LIST: ReminderListKind = {
+  title: "Magic Garden role pings",
+  intro: `Everything here pings ${roleMention(MAGIC_GARDEN.RARE_ITEM_ROLE_ID)} when it is in stock.`,
+  menuPlaceholder: "Choose items",
+  idPrefix: "garden-role-pings:",
+  hasFixedEntries: false,
+  hasPeople: false,
 };
 export const ITEM_NAME_FIELD_ID = "item-name";
 export const CONTROLS = {
@@ -46,6 +59,7 @@ export const CONTROLS = {
   ITEM_MENU_PREFIX: "items:",
 } as const;
 
+const NOBODY_TEXT = "Nobody yet";
 const LIST_COLOR = 0x9c59d1;
 const MAX_DESCRIPTION_LENGTH = 4096;
 const MAX_OPTIONS_PER_MENU = 25;
@@ -68,7 +82,7 @@ function buildMenuRows(
 
 export function buildListMessage(kind: ReminderListKind, subscribers: ReminderSubscribers): BaseMessageOptions {
   if (subscribers.size > MAX_OPTIONS_PER_MENU * MAX_MENUS_PER_MESSAGE) throw new ReminderListFullError("Reminder list has more items than its menus can show");
-  const description = `${kind.intro}\n\n${formatSubscribers(subscribers)}`;
+  const description = `${kind.intro}\n\n${formatSubscribers(subscribers, kind.hasPeople ? NOBODY_TEXT : "")}`;
   if (description.length > MAX_DESCRIPTION_LENGTH) throw new ReminderListFullError("Reminder list text is over the Discord limit");
   const embed = new EmbedBuilder()
     .setColor(LIST_COLOR)
@@ -79,11 +93,11 @@ export function buildListMessage(kind: ReminderListKind, subscribers: ReminderSu
     new ButtonBuilder().setCustomId(`${kind.idPrefix}${CONTROLS.ADD_ITEM}`).setLabel("Add item").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(`${kind.idPrefix}${CONTROLS.REMOVE_ITEM}`).setLabel("Remove item").setStyle(ButtonStyle.Secondary),
   ];
-  const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(ownRemindersButton, ...(kind.hasFixedEntries ? [] : editButtons));
+  const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(...(kind.hasPeople ? [ownRemindersButton] : []), ...(kind.hasFixedEntries ? [] : editButtons));
   const personMenu = new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
     new UserSelectMenuBuilder().setCustomId(`${kind.idPrefix}${CONTROLS.PERSON_MENU}`).setPlaceholder("Set reminders for someone else"),
   );
-  return { embeds: [embed], components: [buttons, personMenu] };
+  return { embeds: [embed], components: kind.hasPeople ? [buttons, personMenu] : [buttons] };
 }
 
 export function buildItemMenu(kind: ReminderListKind, subscribers: ReminderSubscribers, userId: string): BaseMessageOptions {
@@ -103,7 +117,7 @@ export function buildRemoveItemMenu(kind: ReminderListKind, subscribers: Reminde
   const buildMenu = (menuIndex: number): StringSelectMenuBuilder =>
     new StringSelectMenuBuilder().setCustomId(`${kind.idPrefix}${CONTROLS.REMOVE_MENU_PREFIX}${menuIndex}`).setPlaceholder("Choose items to remove");
   return {
-    content: "Removing an item also removes everyone's reminders for it.",
+    content: kind.hasPeople ? "Removing an item also removes everyone's reminders for it." : "Removed items stop pinging the role.",
     components: buildMenuRows(subscribers, buildMenu, () => false),
   };
 }

@@ -4,7 +4,7 @@ import { assertLiveDataIsFresh, fetchItemCatalog, fetchLiveSnapshot, fetchPrevio
 import { buildRareItemEmbed, buildShopOpeningEmbed, buildWeatherEmbed } from "./embeds";
 import { startReminderControls } from "./reminderControls";
 import { createReminderList, type ReminderList } from "./reminderList";
-import { ITEM_LIST, WEATHER_LIST } from "./reminderMessages";
+import { ITEM_LIST, ROLE_PING_LIST, WEATHER_LIST } from "./reminderMessages";
 import { findOpenShopNames, findRareItems, getNextCheckDelayMs, hasRotated } from "./rotation";
 import type { LiveSnapshot, ItemCatalog, OpenShop, RareItem, Shop, WeatherDetails } from "./types";
 
@@ -17,7 +17,6 @@ const SHOP_NAME_BY_WEATHER: Readonly<Record<string, string>> = {
   Thunderstorm: "thunder",
 };
 const WEATHER_SHOP_NAMES = Object.values(SHOP_NAME_BY_WEATHER);
-const SHOPS_WITHOUT_ROLE_PING = ["dawn", "amber"];
 const MAX_PAIR_WAIT_MS = 45_000;
 const MAX_EMBEDS_PER_MESSAGE = 10;
 const MAX_PINGS_PER_MESSAGE = 80;
@@ -31,6 +30,7 @@ export interface MagicGardenWatcherOptions {
   rareEggNames: readonly string[];
   reminderChannelId: string;
   defaultReminderItems: readonly string[];
+  defaultRolePingItems: readonly string[];
   weatherNames: readonly string[];
 }
 
@@ -48,6 +48,7 @@ interface WatcherContext {
   options: MagicGardenWatcherOptions;
   reminderList: ReminderList;
   weatherReminderList: ReminderList;
+  rolePingList: ReminderList;
   state: WatcherState;
 }
 
@@ -107,6 +108,16 @@ function findSubscriberIds(reminderList: ReminderList, names: readonly string[])
   return names.flatMap((name) => subscribers?.get(name) ?? []);
 }
 
+function getRolePingItemNames({ options, rolePingList }: WatcherContext): readonly string[] {
+  const listedItems = rolePingList.getSubscribers();
+  return listedItems ? [...listedItems.keys()] : options.defaultRolePingItems;
+}
+
+function findRoleIds(context: WatcherContext, itemNames: readonly string[]): string[] {
+  const rolePingItemNames = getRolePingItemNames(context);
+  return itemNames.some((itemName) => rolePingItemNames.includes(itemName)) ? [context.options.rareItemRoleId] : [];
+}
+
 function buildPing(userIds: readonly string[], roleIds: readonly string[]): Pick<BaseMessageOptions, "content" | "allowedMentions"> {
   const pingedUserIds = [...new Set(userIds)].slice(0, MAX_PINGS_PER_MESSAGE);
   const mentions = [...roleIds.map((roleId) => roleMention(roleId)), ...pingedUserIds.map((userId) => userMention(userId))];
@@ -118,18 +129,16 @@ async function sendRareItemAlert(context: WatcherContext, shopName: string, shop
   const itemCatalog = await loadItemCatalog(state, shop);
   const subscribers = reminderList.getSubscribers() ?? new Map<string, readonly string[]>();
   const requestedItemNames = [...subscribers].filter(([, userIds]) => userIds.length).map(([itemName]) => itemName);
-  const alertItems = findRareItems(shop, itemCatalog, options.rareRarities, [...options.rareEggNames, ...requestedItemNames]);
+  const alertItems = findRareItems(shop, itemCatalog, options.rareRarities, [...options.rareEggNames, ...requestedItemNames, ...getRolePingItemNames(context)]);
   if (alertItems.length === 0) return;
-  const rareShopItems = findRareItems(shop, itemCatalog, options.rareRarities, options.rareEggNames).map(({ shopItem }) => shopItem);
 
   const previousStockTimes = await loadPreviousStockTimes(state, shopName, alertItems);
   const channel = await fetchSendableChannel(client, options.alertChannelId);
   for (let start = 0; start < alertItems.length; start += MAX_EMBEDS_PER_MESSAGE) {
     const messageItems = alertItems.slice(start, start + MAX_EMBEDS_PER_MESSAGE);
     const embeds = messageItems.map((alertItem) => buildRareItemEmbed(alertItem, shop.nextRestockAtMs, previousStockTimes.get(alertItem.shopItem.name) ?? null));
-    const messageShopItems = messageItems.map(({ shopItem }) => shopItem);
-    const hasRareItem = messageShopItems.some((shopItem) => rareShopItems.includes(shopItem));
-    const ping = buildPing(findSubscriberIds(reminderList, messageShopItems.map(({ displayName }) => displayName)), hasRareItem ? [options.rareItemRoleId] : []);
+    const itemNames = messageItems.map(({ shopItem }) => shopItem.displayName);
+    const ping = buildPing(findSubscriberIds(reminderList, itemNames), findRoleIds(context, itemNames));
     await channel.send({ ...ping, embeds });
   }
 }
@@ -159,17 +168,16 @@ async function alertRareItems(context: WatcherContext, shops: LiveSnapshot["shop
 async function sendWeatherShopMessage(context: WatcherContext, weather: string | null, shopName: string | null, shop: Shop | null): Promise<void> {
   const { client, options, reminderList, weatherReminderList, state } = context;
   const openShop: OpenShop | null = shopName !== null && shop ? { name: shopName, shop, itemCatalog: await loadItemCatalog(state, shop) } : null;
-  const hasRareItem = openShop !== null && findRareItems(openShop.shop, openShop.itemCatalog, options.rareRarities, options.rareEggNames).length > 0;
-  const shouldPingRole = hasRareItem && !SHOPS_WITHOUT_ROLE_PING.includes(openShop.name);
+  const stockedItemNames = openShop?.shop.items.filter(({ stock }) => stock > 0).map(({ displayName }) => displayName) ?? [];
   const userIds = [
     ...findSubscriberIds(weatherReminderList, weather === null ? [] : [weather]),
-    ...findSubscriberIds(reminderList, openShop?.shop.items.map(({ displayName }) => displayName) ?? []),
+    ...findSubscriberIds(reminderList, stockedItemNames),
   ];
 
   const channel = await fetchSendableChannel(client, options.alertChannelId);
   const weatherEmbeds = weather === null ? [] : [buildWeatherEmbed(weather, await loadWeatherDetails(state, weather), openShop)];
   const embeds = weather === null && openShop ? [buildShopOpeningEmbed(openShop)] : weatherEmbeds;
-  await channel.send({ ...buildPing(userIds, shouldPingRole ? [options.rareItemRoleId] : []), embeds });
+  await channel.send({ ...buildPing(userIds, findRoleIds(context, stockedItemNames)), embeds });
 }
 
 function shouldKeepWaiting({ waitingSinceMs }: WatcherState, pendingName: string): boolean {
@@ -236,14 +244,17 @@ export function startMagicGardenWatcher(client: Client, options: MagicGardenWatc
   };
   const reminderList = createReminderList(client, options.reminderChannelId, ITEM_LIST, options.defaultReminderItems);
   const weatherReminderList = createReminderList(client, options.reminderChannelId, WEATHER_LIST, options.weatherNames);
+  const rolePingList = createReminderList(client, options.reminderChannelId, ROLE_PING_LIST, options.defaultRolePingItems);
   startReminderControls(client, reminderList);
   startReminderControls(client, weatherReminderList);
-  const context: WatcherContext = { client, options, reminderList, weatherReminderList, state };
+  startReminderControls(client, rolePingList);
+  const context: WatcherContext = { client, options, reminderList, weatherReminderList, rolePingList, state };
 
   async function poll(): Promise<void> {
     try {
       await runStep(state, "reminder list", () => reminderList.load());
       await runStep(state, "weather reminder list", () => weatherReminderList.load());
+      await runStep(state, "role ping list", () => rolePingList.load());
       await runStep(state, "snapshot", async () => runAlertSteps(context, await fetchLiveSnapshot()));
     } finally {
       setTimeout(() => void poll(), getNextCheckDelayMs(Date.now(), options.intervalMs));
