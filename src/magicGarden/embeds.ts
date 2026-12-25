@@ -86,9 +86,7 @@ export function buildWeatherEmbed(weather: string, details: WeatherDetails): Emb
       .addFields({ name: "Mutation", value: details.mutation, inline: true });
   }
   if (details.endsAtMs !== null) {
-    embed
-      .addFields({ name: "Ends", value: formatRelativeTime(details.endsAtMs), inline: true })
-      .setFooter({ text: "End time is predicted" });
+    embed.addFields({ name: "Ends", value: formatRelativeTime(details.endsAtMs), inline: true });
   }
   return embed;
 }
