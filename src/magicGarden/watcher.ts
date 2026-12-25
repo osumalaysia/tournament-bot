@@ -82,14 +82,14 @@ async function alertWeather({ client, options, state }: WatcherContext, weather:
   state.lastWeather = weather;
 }
 
-async function sendRareItemAlert(context: WatcherContext, shopName: string, shop: Shop): Promise<void> {
+async function sendRareItemAlert(context: WatcherContext, shop: Shop): Promise<void> {
   const { client, options, state } = context;
   const itemCatalog = await loadItemCatalog(state, shop);
   const rareItems = findRareItems(shop, itemCatalog, options.rareRarities, options.rareEggNames).slice(0, MAX_EMBEDS_PER_MESSAGE);
   if (rareItems.length === 0) return;
 
   const channel = await fetchSendableChannel(client, options.alertChannelId);
-  const embeds = rareItems.map((rareItem) => buildRareItemEmbed(rareItem, shopName, shop.nextRestockAtMs));
+  const embeds = rareItems.map((rareItem) => buildRareItemEmbed(rareItem, shop.nextRestockAtMs));
   await channel.send({ embeds });
 }
 
@@ -108,7 +108,7 @@ async function alertRareItems(context: WatcherContext, shops: LiveSnapshot["shop
     if (!shop.isOpen) {
       alertedRestocks.set(shopName, null);
     } else if (hasRotated(alertedRestocks.get(shopName), shop)) {
-      await sendRareItemAlert(context, shopName, shop);
+      await sendRareItemAlert(context, shop);
       alertedRestocks.set(shopName, shop.nextRestockAtMs);
     }
   }

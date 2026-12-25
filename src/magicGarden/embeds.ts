@@ -62,11 +62,10 @@ export function buildShopOpeningEmbed(shop: Shop, shopName: string, itemCatalog:
   return embed.setDescription(`Closes ${formatRelativeTime(shop.nextRestockAtMs)}`);
 }
 
-export function buildRareItemEmbed(rareItem: RareItem, shopName: string, nextRestockAtMs: number | null): EmbedBuilder {
+export function buildRareItemEmbed(rareItem: RareItem, nextRestockAtMs: number | null): EmbedBuilder {
   const { shopItem, details } = rareItem;
   const embed = buildBaseEmbed(RARE_ITEM_COLOR, `${shopItem.displayName} is in stock`)
     .setThumbnail(details.spriteUrl)
-    .setFooter({ text: `${capitalize(shopName)} shop` })
     .addFields(
       { name: "Rarity", value: details.rarity, inline: true },
       { name: "Stock", value: String(shopItem.stock), inline: true },
