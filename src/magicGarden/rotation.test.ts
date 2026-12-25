@@ -1,15 +1,18 @@
 import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { findOpenShopNames, findRareSeeds, hasRotated } from "./rotation";
-import type { SeedCatalog, Shop, ShopItem } from "./types";
+import { findOpenShopNames, findRareItems, hasRotated } from "./rotation";
+import type { ItemCatalog, Shop, ShopItem } from "./types";
 
 const RESTOCK_AT_MS = 1_800_000_000_000;
 const NEXT_RESTOCK_AT_MS = RESTOCK_AT_MS + 300_000;
 const RARE_RARITIES = ["Divine", "Celestial"];
+const RARE_EGG_NAMES = ["MythicalEgg"];
 
-const SEED_CATALOG: SeedCatalog = new Map([
+const ITEM_CATALOG: ItemCatalog = new Map([
   ["Carrot", { rarity: "Common", priceInCoins: 10, spriteUrl: null }],
   ["Starweaver", { rarity: "Celestial", priceInCoins: 1_000_000, spriteUrl: null }],
+  ["MythicalEgg", { rarity: "Mythic", priceInCoins: 5_000, spriteUrl: null }],
+  ["AmberEgg", { rarity: "Mythic", priceInCoins: 6_000, spriteUrl: null }],
   ["Sunflower", { rarity: "Divine", priceInCoins: 100_000, spriteUrl: null }],
 ]);
 
@@ -51,20 +54,26 @@ describe("findOpenShopNames", () => {
   });
 });
 
-describe("findRareSeeds", () => {
+describe("findRareItems", () => {
   it("keeps only in-stock seeds of the listed rarities, most expensive first", () => {
     const shop = createShop({ items: [createSeed("Carrot"), createSeed("Sunflower"), createSeed("Starweaver")] });
-    const rareNames = findRareSeeds(shop, SEED_CATALOG, RARE_RARITIES).map((rareSeed) => rareSeed.seed.name);
+    const rareNames = findRareItems(shop, ITEM_CATALOG, RARE_RARITIES, RARE_EGG_NAMES).map((rareItem) => rareItem.shopItem.name);
     assert.deepEqual(rareNames, ["Starweaver", "Sunflower"]);
+  });
+
+  it("keeps a listed egg and skips an unlisted egg of the same rarity", () => {
+    const shop = createShop({ items: [createSeed("AmberEgg"), createSeed("MythicalEgg")] });
+    const rareNames = findRareItems(shop, ITEM_CATALOG, RARE_RARITIES, RARE_EGG_NAMES).map((rareItem) => rareItem.shopItem.name);
+    assert.deepEqual(rareNames, ["MythicalEgg"]);
   });
 
   it("skips rare seeds that are out of stock", () => {
     const shop = createShop({ items: [createSeed("Starweaver", 0)] });
-    assert.deepEqual(findRareSeeds(shop, SEED_CATALOG, RARE_RARITIES), []);
+    assert.deepEqual(findRareItems(shop, ITEM_CATALOG, RARE_RARITIES, RARE_EGG_NAMES), []);
   });
 
   it("skips seeds missing from the catalog", () => {
     const shop = createShop({ items: [createSeed("Moonbinder")] });
-    assert.deepEqual(findRareSeeds(shop, SEED_CATALOG, RARE_RARITIES), []);
+    assert.deepEqual(findRareItems(shop, ITEM_CATALOG, RARE_RARITIES, RARE_EGG_NAMES), []);
   });
 });

@@ -1,17 +1,17 @@
 import { EmbedBuilder, TimestampStyles, time, type APIEmbedField } from "discord.js";
 import { MAGIC_GARDEN } from "../config";
-import type { RareSeed, SeedCatalog, SeedDetails, Shop, ShopItem, WeatherDetails } from "./types";
+import type { RareItem, ItemCatalog, ItemDetails, Shop, ShopItem, WeatherDetails } from "./types";
 
 const AUTHOR_NAME = "Magic Garden";
 const RESTOCK_COLOR = 0x4caf50;
-const RARE_SEED_COLOR = 0xf1c40f;
+const RARE_ITEM_COLOR = 0xf1c40f;
 const WEATHER_COLOR = 0x9c59d1;
 const UNKNOWN_RARITY = "Other";
 const RARITIES_RAREST_FIRST = ["Celestial", "Divine", "Mythic", "Legendary", "Rare", "Uncommon", "Common"];
 
-interface StockedSeed {
-  seed: ShopItem;
-  details: SeedDetails | undefined;
+interface StockedItem {
+  shopItem: ShopItem;
+  details: ItemDetails | undefined;
 }
 
 function formatRelativeTime(timestampMs: number): string {
@@ -31,17 +31,17 @@ function rankRarity(rarity: string): number {
   return rank === -1 ? RARITIES_RAREST_FIRST.length : rank;
 }
 
-function compareRarestThenPriciest(first: StockedSeed, second: StockedSeed): number {
+function compareRarestThenPriciest(first: StockedItem, second: StockedItem): number {
   const rarityDifference = rankRarity(first.details?.rarity ?? UNKNOWN_RARITY) - rankRarity(second.details?.rarity ?? UNKNOWN_RARITY);
   return rarityDifference || (second.details?.priceInCoins ?? 0) - (first.details?.priceInCoins ?? 0);
 }
 
-function buildRarityFields(sortedSeeds: StockedSeed[]): APIEmbedField[] {
+function buildRarityFields(sortedItems: StockedItem[]): APIEmbedField[] {
   return [...RARITIES_RAREST_FIRST, UNKNOWN_RARITY].flatMap((rarity, rarityRank) => {
-    const seedLines = sortedSeeds
+    const itemLines = sortedItems
       .filter((stocked) => rankRarity(stocked.details?.rarity ?? UNKNOWN_RARITY) === rarityRank)
-      .map((stocked) => `${stocked.seed.displayName} **x${stocked.seed.stock}**`);
-    return seedLines.length ? [{ name: rarity, value: seedLines.join("\n"), inline: true }] : [];
+      .map((stocked) => `${stocked.shopItem.displayName} **x${stocked.shopItem.stock}**`);
+    return itemLines.length ? [{ name: rarity, value: itemLines.join("\n"), inline: true }] : [];
   });
 }
 
@@ -55,37 +55,37 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function buildStockEmbed(shop: Shop, seedCatalog: SeedCatalog, style: StockEmbedStyle): EmbedBuilder {
-  const sortedSeeds = shop.items
-    .filter((seed) => seed.stock > 0)
-    .map((seed) => ({ seed, details: seedCatalog.get(seed.name) }))
+function buildStockEmbed(shop: Shop, itemCatalog: ItemCatalog, style: StockEmbedStyle): EmbedBuilder {
+  const sortedItems = shop.items
+    .filter((shopItem) => shopItem.stock > 0)
+    .map((shopItem) => ({ shopItem, details: itemCatalog.get(shopItem.name) }))
     .sort(compareRarestThenPriciest);
   const embed = buildBaseEmbed(style.color, style.title)
-    .setThumbnail(sortedSeeds[0]?.details?.spriteUrl ?? null)
+    .setThumbnail(sortedItems[0]?.details?.spriteUrl ?? null)
     .setFooter({ text: "Stock at restock time" })
-    .addFields(buildRarityFields(sortedSeeds));
+    .addFields(buildRarityFields(sortedItems));
 
-  if (!sortedSeeds.length) return embed.setDescription("Nothing in stock");
+  if (!sortedItems.length) return embed.setDescription("Nothing in stock");
   if (shop.nextRestockAtMs === null) return embed;
   return embed.setDescription(`${style.timeLabel} ${formatRelativeTime(shop.nextRestockAtMs)}`);
 }
 
-export function buildShopRestockEmbed(shop: Shop, seedCatalog: SeedCatalog): EmbedBuilder {
-  return buildStockEmbed(shop, seedCatalog, { color: RESTOCK_COLOR, title: "Seed shop restocked", timeLabel: "Next restock" });
+export function buildShopRestockEmbed(shop: Shop, itemCatalog: ItemCatalog): EmbedBuilder {
+  return buildStockEmbed(shop, itemCatalog, { color: RESTOCK_COLOR, title: "Seed shop restocked", timeLabel: "Next restock" });
 }
 
-export function buildShopOpeningEmbed(shop: Shop, shopName: string, seedCatalog: SeedCatalog): EmbedBuilder {
-  return buildStockEmbed(shop, seedCatalog, { color: WEATHER_COLOR, title: `${capitalize(shopName)} shop is open`, timeLabel: "Closes" });
+export function buildShopOpeningEmbed(shop: Shop, shopName: string, itemCatalog: ItemCatalog): EmbedBuilder {
+  return buildStockEmbed(shop, itemCatalog, { color: WEATHER_COLOR, title: `${capitalize(shopName)} shop is open`, timeLabel: "Closes" });
 }
 
-export function buildRareSeedEmbed(rareSeed: RareSeed, shopName: string, nextRestockAtMs: number | null): EmbedBuilder {
-  const { seed, details } = rareSeed;
-  const embed = buildBaseEmbed(RARE_SEED_COLOR, `${seed.displayName} is in stock`)
+export function buildRareItemEmbed(rareItem: RareItem, shopName: string, nextRestockAtMs: number | null): EmbedBuilder {
+  const { shopItem, details } = rareItem;
+  const embed = buildBaseEmbed(RARE_ITEM_COLOR, `${shopItem.displayName} is in stock`)
     .setThumbnail(details.spriteUrl)
     .setFooter({ text: `${capitalize(shopName)} shop` })
     .addFields(
       { name: "Rarity", value: details.rarity, inline: true },
-      { name: "Stock", value: String(seed.stock), inline: true },
+      { name: "Stock", value: String(shopItem.stock), inline: true },
       { name: "Price", value: `${details.priceInCoins.toLocaleString("en-US")} coins`, inline: true },
     );
 

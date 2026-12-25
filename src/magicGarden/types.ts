@@ -16,13 +16,13 @@ export interface LiveSnapshot {
   shops: Record<string, Shop>;
 }
 
-export interface SeedDetails {
+export interface ItemDetails {
   rarity: string;
   priceInCoins: number;
   spriteUrl: string | null;
 }
 
-export type SeedCatalog = ReadonlyMap<string, SeedDetails>;
+export type ItemCatalog = ReadonlyMap<string, ItemDetails>;
 
 export interface WeatherDetails {
   mutation: string | null;
@@ -30,7 +30,7 @@ export interface WeatherDetails {
   spriteUrl: string | null;
 }
 
-export interface RareSeed {
-  seed: ShopItem;
-  details: SeedDetails;
+export interface RareItem {
+  shopItem: ShopItem;
+  details: ItemDetails;
 }

@@ -1,34 +1,34 @@
 import {
   DiscordAPIError,
   RESTJSONErrorCodes,
-  roleMention,
   type Client,
   type Message,
   type MessageCreateOptions,
   type SendableChannels,
 } from "discord.js";
 import { logErrorToDiscord } from "../utils/errorLogger";
-import { fetchLiveSnapshot, fetchSeedCatalog, fetchWeatherDetails } from "./client";
-import { buildRareSeedEmbed, buildShopOpeningEmbed, buildShopRestockEmbed, buildWeatherEmbed } from "./embeds";
-import { findOpenShopNames, findRareSeeds, hasRotated } from "./rotation";
-import type { LiveSnapshot, SeedCatalog, Shop, WeatherDetails } from "./types";
+import { fetchLiveSnapshot, fetchItemCatalog, fetchWeatherDetails } from "./client";
+import { buildRareItemEmbed, buildShopOpeningEmbed, buildShopRestockEmbed, buildWeatherEmbed } from "./embeds";
+import { findOpenShopNames, findRareItems, hasRotated } from "./rotation";
+import type { LiveSnapshot, ItemCatalog, Shop, WeatherDetails } from "./types";
 
 const CALM_WEATHER = "Clear Skies";
 const BOARD_SHOP_NAME = "seed";
 const ANNOUNCED_SHOP_NAMES = ["dawn", "amber"];
+const CATALOGED_ITEM_TYPES = ["Seed", "Egg"];
 const MAX_EMBEDS_PER_MESSAGE = 10;
 const UNKNOWN_WEATHER_DETAILS: WeatherDetails = { mutation: null, endsAtMs: null, spriteUrl: null };
 
 export interface MagicGardenWatcherOptions {
   alertChannelId: string;
-  alertRoleId: string;
   shopChannelId: string;
   intervalMs: number;
   rareRarities: readonly string[];
+  rareEggNames: readonly string[];
 }
 
 interface WatcherState {
-  seedCatalog: SeedCatalog | null;
+  itemCatalog: ItemCatalog | null;
   lastWeather: string | null;
   alertedRestocks: Map<string, number | null> | null;
   announcedOpenShops: Set<string> | null;
@@ -69,12 +69,12 @@ async function fetchSendableChannel(client: Client, channelId: string): Promise<
   return channel;
 }
 
-async function loadSeedCatalog(state: WatcherState, shop: Shop): Promise<SeedCatalog> {
-  const { seedCatalog } = state;
-  const isStale = shop.items.some((shopItem) => shopItem.itemType === "Seed" && !seedCatalog?.has(shopItem.name));
-  if (seedCatalog && !isStale) return seedCatalog;
-  state.seedCatalog = await fetchSeedCatalog();
-  return state.seedCatalog;
+async function loadItemCatalog(state: WatcherState, shop: Shop): Promise<ItemCatalog> {
+  const { itemCatalog } = state;
+  const isStale = shop.items.some(({ itemType, name }) => itemType !== null && CATALOGED_ITEM_TYPES.includes(itemType) && !itemCatalog?.has(name));
+  if (itemCatalog && !isStale) return itemCatalog;
+  state.itemCatalog = await fetchItemCatalog();
+  return state.itemCatalog;
 }
 
 async function loadWeatherDetails(state: WatcherState, weather: string): Promise<WeatherDetails> {
@@ -100,27 +100,22 @@ async function alertWeather({ client, options, state }: WatcherContext, weather:
   state.lastWeather = weather;
 }
 
-function buildRoleMention(roleId: string): Pick<MessageCreateOptions, "content" | "allowedMentions"> {
-  if (!roleId) return { allowedMentions: { parse: [] } };
-  return { content: roleMention(roleId), allowedMentions: { roles: [roleId] } };
-}
-
-async function sendRareSeedAlert(context: WatcherContext, shopName: string, shop: Shop): Promise<void> {
+async function sendRareItemAlert(context: WatcherContext, shopName: string, shop: Shop): Promise<void> {
   const { client, options, state } = context;
-  const seedCatalog = await loadSeedCatalog(state, shop);
-  const rareSeeds = findRareSeeds(shop, seedCatalog, options.rareRarities).slice(0, MAX_EMBEDS_PER_MESSAGE);
-  if (rareSeeds.length === 0) return;
+  const itemCatalog = await loadItemCatalog(state, shop);
+  const rareItems = findRareItems(shop, itemCatalog, options.rareRarities, options.rareEggNames).slice(0, MAX_EMBEDS_PER_MESSAGE);
+  if (rareItems.length === 0) return;
 
   const channel = await fetchSendableChannel(client, options.alertChannelId);
-  const embeds = rareSeeds.map((rareSeed) => buildRareSeedEmbed(rareSeed, shopName, shop.nextRestockAtMs));
-  await channel.send({ ...buildRoleMention(options.alertRoleId), embeds });
+  const embeds = rareItems.map((rareItem) => buildRareItemEmbed(rareItem, shopName, shop.nextRestockAtMs));
+  await channel.send({ embeds });
 }
 
 function recordBaselineRestocks(shops: LiveSnapshot["shops"]): Map<string, number | null> {
   return new Map(Object.entries(shops).map(([shopName, shop]) => [shopName, shop.isOpen ? shop.nextRestockAtMs : null]));
 }
 
-async function alertRareSeeds(context: WatcherContext, shops: LiveSnapshot["shops"]): Promise<void> {
+async function alertRareItems(context: WatcherContext, shops: LiveSnapshot["shops"]): Promise<void> {
   const { alertedRestocks } = context.state;
   if (!alertedRestocks) {
     context.state.alertedRestocks = recordBaselineRestocks(shops);
@@ -131,7 +126,7 @@ async function alertRareSeeds(context: WatcherContext, shops: LiveSnapshot["shop
     if (!shop.isOpen) {
       alertedRestocks.set(shopName, null);
     } else if (hasRotated(alertedRestocks.get(shopName), shop)) {
-      await sendRareSeedAlert(context, shopName, shop);
+      await sendRareItemAlert(context, shopName, shop);
       alertedRestocks.set(shopName, shop.nextRestockAtMs);
     }
   }
@@ -152,7 +147,7 @@ async function updateShopBoard({ client, options, state }: WatcherContext, shop:
   if (!shop.isOpen) state.boardRestockAtMs = null;
   if (!hasRotated(state.boardRestockAtMs, shop)) return;
 
-  const payload = { embeds: [buildShopRestockEmbed(shop, await loadSeedCatalog(state, shop))] };
+  const payload = { embeds: [buildShopRestockEmbed(shop, await loadItemCatalog(state, shop))] };
   const isEdited = state.boardMessage !== null && (await editBoardMessage(state.boardMessage, payload));
   if (!isEdited) {
     const channel = await fetchSendableChannel(client, options.shopChannelId);
@@ -170,9 +165,9 @@ async function announceShopOpenings({ client, options, state }: WatcherContext, 
   for (const shopName of openShopNames) {
     const shop = shops[shopName];
     if (!shop || announcedOpenShops.has(shopName)) continue;
-    const seedCatalog = await loadSeedCatalog(state, shop);
+    const itemCatalog = await loadItemCatalog(state, shop);
     const channel = await fetchSendableChannel(client, options.shopChannelId);
-    await channel.send({ ...buildRoleMention(options.alertRoleId), embeds: [buildShopOpeningEmbed(shop, shopName, seedCatalog)] });
+    await channel.send({ embeds: [buildShopOpeningEmbed(shop, shopName, itemCatalog)] });
     announcedOpenShops.add(shopName);
   }
 }
@@ -181,7 +176,7 @@ async function runAlertSteps(context: WatcherContext, snapshot: LiveSnapshot): P
   const { options, state } = context;
   if (options.alertChannelId) {
     await runStep(state, "weather alert", () => alertWeather(context, snapshot.weather));
-    await runStep(state, "rare seed alert", () => alertRareSeeds(context, snapshot.shops));
+    await runStep(state, "rare item alert", () => alertRareItems(context, snapshot.shops));
   }
   if (options.shopChannelId) {
     await runStep(state, "shop opening", () => announceShopOpenings(context, snapshot.shops));
@@ -196,7 +191,7 @@ export function startMagicGardenWatcher(client: Client, options: MagicGardenWatc
   }
 
   const state: WatcherState = {
-    seedCatalog: null,
+    itemCatalog: null,
     lastWeather: null,
     alertedRestocks: null,
     announcedOpenShops: null,

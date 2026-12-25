@@ -1,5 +1,5 @@
 import { MAGIC_GARDEN } from "../config";
-import type { LiveSnapshot, SeedCatalog, SeedDetails, Shop, ShopItem, WeatherDetails } from "./types";
+import type { LiveSnapshot, ItemCatalog, ItemDetails, Shop, ShopItem, WeatherDetails } from "./types";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -60,19 +60,23 @@ export async function fetchLiveSnapshot(): Promise<LiveSnapshot> {
   return { weather: readString(body.weather), shops: parseShops(body.shops) };
 }
 
-function parseSeedDetails(plant: unknown): SeedDetails | null {
-  if (!isRecord(plant) || !isRecord(plant.seed)) return null;
-  const { rarity, coinPrice, sprite } = plant.seed;
+function parseItemDetails(value: unknown): ItemDetails | null {
+  if (!isRecord(value)) return null;
+  const { rarity, coinPrice, sprite } = value;
   if (typeof rarity !== "string" || typeof coinPrice !== "number") return null;
   return { rarity, priceInCoins: coinPrice, spriteUrl: readString(sprite) };
 }
 
-export async function fetchSeedCatalog(): Promise<SeedCatalog> {
-  const body = await fetchJson("/data/plants");
-  const catalog = new Map<string, SeedDetails>();
-  for (const [plantName, plant] of Object.entries(body)) {
-    const details = parseSeedDetails(plant);
+export async function fetchItemCatalog(): Promise<ItemCatalog> {
+  const [plants, eggs] = await Promise.all([fetchJson("/data/plants"), fetchJson("/data/eggs")]);
+  const catalog = new Map<string, ItemDetails>();
+  for (const [plantName, plant] of Object.entries(plants)) {
+    const details = parseItemDetails(isRecord(plant) ? plant.seed : null);
     if (details) catalog.set(plantName, details);
+  }
+  for (const [eggName, egg] of Object.entries(eggs)) {
+    const details = parseItemDetails(egg);
+    if (details) catalog.set(eggName, details);
   }
   return catalog;
 }
