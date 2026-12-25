@@ -67,18 +67,28 @@ function parseItemDetails(value: unknown): ItemDetails | null {
   return { rarity, priceInCoins: coinPrice, spriteUrl: readString(sprite) };
 }
 
-export async function fetchItemCatalog(): Promise<ItemCatalog> {
+async function fetchItemEntries(): Promise<[string, unknown][]> {
   const [plants, eggs] = await Promise.all([fetchJson("/data/plants"), fetchJson("/data/eggs")]);
+  const seedEntries = Object.entries(plants).map(([plantName, plant]): [string, unknown] => [plantName, isRecord(plant) ? plant.seed : null]);
+  return [...seedEntries, ...Object.entries(eggs)];
+}
+
+export async function fetchItemCatalog(): Promise<ItemCatalog> {
   const catalog = new Map<string, ItemDetails>();
-  for (const [plantName, plant] of Object.entries(plants)) {
-    const details = parseItemDetails(isRecord(plant) ? plant.seed : null);
-    if (details) catalog.set(plantName, details);
-  }
-  for (const [eggName, egg] of Object.entries(eggs)) {
-    const details = parseItemDetails(egg);
-    if (details) catalog.set(eggName, details);
+  for (const [itemName, item] of await fetchItemEntries()) {
+    const details = parseItemDetails(item);
+    if (details) catalog.set(itemName, details);
   }
   return catalog;
+}
+
+function parseSoldItemName(value: unknown): string[] {
+  if (!isRecord(value) || typeof value.name !== "string") return [];
+  return Array.isArray(value.eligibleShops) && value.eligibleShops.length ? [value.name] : [];
+}
+
+export async function fetchSoldItemNames(): Promise<string[]> {
+  return (await fetchItemEntries()).flatMap(([, item]) => parseSoldItemName(item));
 }
 
 export async function fetchWeatherDetails(weather: string): Promise<WeatherDetails> {

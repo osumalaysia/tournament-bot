@@ -42,4 +42,15 @@ export const MAGIC_GARDEN = {
   ALERT_CHANNEL_ID: "563707275592728589",
   RARE_RARITIES: ["Divine", "Celestial"] as string[],
   RARE_EGG_NAMES: ["MythicalEgg", "FrostlightEgg"] as string[],
+  REMINDER_CHANNEL_ID: "1586054641970319430",
+  DEFAULT_REMINDER_ITEMS: [
+    "Starweaver Pod",
+    "Dawnbinder Pod",
+    "Moonbinder Pod",
+    "Dawnbreaker Spore",
+    "Thunderspire Pod",
+    "Emberbloom Pod",
+    "Mythical Egg",
+    "Amber Egg",
+  ] as string[],
 }

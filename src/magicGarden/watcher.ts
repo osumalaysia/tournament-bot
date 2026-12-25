@@ -1,7 +1,9 @@
-import type { Client, SendableChannels } from "discord.js";
+import { userMention, type Client, type SendableChannels } from "discord.js";
 import { logErrorToDiscord } from "../utils/errorLogger";
 import { fetchLiveSnapshot, fetchItemCatalog, fetchWeatherDetails } from "./client";
 import { buildRareItemEmbed, buildShopOpeningEmbed, buildWeatherEmbed } from "./embeds";
+import { startReminderControls } from "./reminderControls";
+import { createReminderList, type ReminderList } from "./reminderList";
 import { findOpenShopNames, findRareItems, hasRotated } from "./rotation";
 import type { LiveSnapshot, ItemCatalog, Shop, WeatherDetails } from "./types";
 
@@ -9,6 +11,7 @@ const CALM_WEATHER = "Clear Skies";
 const ANNOUNCED_SHOP_NAMES = ["dawn", "amber"];
 const CATALOGED_ITEM_TYPES = ["Seed", "Egg"];
 const MAX_EMBEDS_PER_MESSAGE = 10;
+const MAX_PINGS_PER_MESSAGE = 80;
 const UNKNOWN_WEATHER_DETAILS: WeatherDetails = { mutation: null, endsAtMs: null, spriteUrl: null };
 
 export interface MagicGardenWatcherOptions {
@@ -16,6 +19,8 @@ export interface MagicGardenWatcherOptions {
   intervalMs: number;
   rareRarities: readonly string[];
   rareEggNames: readonly string[];
+  reminderChannelId: string;
+  defaultReminderItems: readonly string[];
 }
 
 interface WatcherState {
@@ -29,6 +34,7 @@ interface WatcherState {
 interface WatcherContext {
   client: Client;
   options: MagicGardenWatcherOptions;
+  reminderList: ReminderList;
   state: WatcherState;
 }
 
@@ -83,14 +89,21 @@ async function alertWeather({ client, options, state }: WatcherContext, weather:
 }
 
 async function sendRareItemAlert(context: WatcherContext, shop: Shop): Promise<void> {
-  const { client, options, state } = context;
+  const { client, options, reminderList, state } = context;
   const itemCatalog = await loadItemCatalog(state, shop);
-  const rareItems = findRareItems(shop, itemCatalog, options.rareRarities, options.rareEggNames).slice(0, MAX_EMBEDS_PER_MESSAGE);
+  const subscribers = reminderList.getSubscribers() ?? new Map<string, readonly string[]>();
+  const requestedItemNames = [...subscribers].filter(([, userIds]) => userIds.length).map(([itemName]) => itemName);
+  const rareItemNames = [...options.rareEggNames, ...requestedItemNames];
+  const rareItems = findRareItems(shop, itemCatalog, options.rareRarities, rareItemNames);
   if (rareItems.length === 0) return;
 
   const channel = await fetchSendableChannel(client, options.alertChannelId);
-  const embeds = rareItems.map((rareItem) => buildRareItemEmbed(rareItem, shop.nextRestockAtMs));
-  await channel.send({ embeds });
+  for (let start = 0; start < rareItems.length; start += MAX_EMBEDS_PER_MESSAGE) {
+    const messageItems = rareItems.slice(start, start + MAX_EMBEDS_PER_MESSAGE);
+    const embeds = messageItems.map((rareItem) => buildRareItemEmbed(rareItem, shop.nextRestockAtMs));
+    const subscriberIds = [...new Set(messageItems.flatMap(({ shopItem }) => subscribers.get(shopItem.displayName) ?? []))].slice(0, MAX_PINGS_PER_MESSAGE);
+    await channel.send({ content: subscriberIds.map((userId) => userMention(userId)).join(" "), allowedMentions: { users: subscriberIds }, embeds });
+  }
 }
 
 function recordBaselineRestocks(shops: LiveSnapshot["shops"]): Map<string, number | null> {
@@ -150,7 +163,9 @@ export function startMagicGardenWatcher(client: Client, options: MagicGardenWatc
     announcedOpenShops: null,
     reportedErrors: new Map(),
   };
-  const context: WatcherContext = { client, options, state };
+  const reminderList = createReminderList(client, options.reminderChannelId, options.defaultReminderItems);
+  startReminderControls(client, reminderList);
+  const context: WatcherContext = { client, options, reminderList, state };
   let isPolling = false;
 
   async function poll(): Promise<void> {
@@ -158,6 +173,7 @@ export function startMagicGardenWatcher(client: Client, options: MagicGardenWatc
     isPolling = true;
 
     try {
+      await runStep(state, "reminder list", () => reminderList.load());
       await runStep(state, "snapshot", async () => runAlertSteps(context, await fetchLiveSnapshot()));
     } finally {
       isPolling = false;
