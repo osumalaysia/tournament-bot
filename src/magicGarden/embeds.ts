@@ -1,6 +1,6 @@
 import { EmbedBuilder, TimestampStyles, time, type APIEmbedField } from "discord.js";
 import { MAGIC_GARDEN } from "../config";
-import type { RareItem, ItemCatalog, ItemDetails, Shop, ShopItem, WeatherDetails } from "./types";
+import type { RareItem, ItemCatalog, ItemDetails, OpenShop, Shop, ShopItem, WeatherDetails } from "./types";
 
 const AUTHOR_NAME = "Magic Garden";
 const RARE_ITEM_COLOR = 0xf1c40f;
@@ -48,12 +48,21 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function buildShopOpeningEmbed(shop: Shop, shopName: string, itemCatalog: ItemCatalog): EmbedBuilder {
-  const sortedItems = shop.items
+function sortStockedItems(shop: Shop, itemCatalog: ItemCatalog): StockedItem[] {
+  return shop.items
     .filter((shopItem) => shopItem.stock > 0)
     .map((shopItem) => ({ shopItem, details: itemCatalog.get(shopItem.name) }))
     .sort(compareRarestThenPriciest);
-  const embed = buildBaseEmbed(WEATHER_COLOR, `${capitalize(shopName)} shop is open`)
+}
+
+function formatShopStock({ name, shop, itemCatalog }: OpenShop): string {
+  const rarityLines = buildRarityFields(sortStockedItems(shop, itemCatalog)).map((field) => `${field.name}: ${field.value.replaceAll("\n", ", ")}`);
+  return [`**${capitalize(name)} shop**`, ...(rarityLines.length ? rarityLines : ["Nothing in stock"])].join("\n");
+}
+
+export function buildShopOpeningEmbed({ name, shop, itemCatalog }: OpenShop): EmbedBuilder {
+  const sortedItems = sortStockedItems(shop, itemCatalog);
+  const embed = buildBaseEmbed(WEATHER_COLOR, `${capitalize(name)} shop is open`)
     .setThumbnail(sortedItems[0]?.details?.spriteUrl ?? null)
     .addFields(buildRarityFields(sortedItems));
 
@@ -82,13 +91,14 @@ export function buildRareItemEmbed(rareItem: RareItem, nextRestockAtMs: number |
   return embed.setDescription(`Buy it before the shop restocks ${formatRelativeTime(nextRestockAtMs)}`);
 }
 
-export function buildWeatherEmbed(weather: string, details: WeatherDetails): EmbedBuilder {
+export function buildWeatherEmbed(weather: string, details: WeatherDetails, openShop: OpenShop | null): EmbedBuilder {
   const embed = buildBaseEmbed(WEATHER_COLOR, `${weather} has started`).setThumbnail(details.spriteUrl);
+  const mutationText = details.mutation === null ? [] : [`Crops can turn ${details.mutation.name} while it lasts.`];
+  const descriptionParts = [...mutationText, ...(openShop ? [formatShopStock(openShop)] : [])];
+  if (descriptionParts.length) embed.setDescription(descriptionParts.join("\n\n"));
 
   if (details.mutation !== null) {
-    embed
-      .setDescription(`Crops can turn ${details.mutation.name} while it lasts.`)
-      .addFields({ name: "Mutation", value: details.mutation.name, inline: true });
+    embed.addFields({ name: "Mutation", value: details.mutation.name, inline: true });
     if (details.mutation.valueMultiplier !== null) {
       embed.addFields({ name: "Crop value", value: `x${details.mutation.valueMultiplier}`, inline: true });
     }

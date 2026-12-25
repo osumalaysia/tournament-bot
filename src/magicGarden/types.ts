@@ -11,6 +11,12 @@ export interface Shop {
   items: ShopItem[];
 }
 
+export interface OpenShop {
+  name: string;
+  shop: Shop;
+  itemCatalog: ItemCatalog;
+}
+
 export interface LiveSnapshot {
   weather: string | null;
   shops: Record<string, Shop>;
