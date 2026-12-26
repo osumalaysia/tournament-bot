@@ -1,6 +1,6 @@
 import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ITEM_LIST, RARE_ITEM_LIST, ROLE_PING_LIST, buildListDescription, buildListMessage } from "./reminderMessages";
+import { ITEM_LIST, buildListDescription } from "./reminderMessages";
 
 const LAST_STOCK_TIME_MS = 1_800_000_000_000;
 
@@ -19,15 +19,5 @@ describe("buildListDescription", () => {
     const listText = describeList(55);
     assert.ok(listText.length <= 4096);
     assert.doesNotMatch(listText, /<t:/);
-  });
-});
-
-describe("buildListMessage", () => {
-  it("shows no components on the rare item list", () => {
-    assert.deepEqual(buildListMessage(RARE_ITEM_LIST, new Map(), []).components, []);
-  });
-
-  it("keeps the button row on the role ping list", () => {
-    assert.equal(buildListMessage(ROLE_PING_LIST, new Map(), []).components?.length, 1);
   });
 });

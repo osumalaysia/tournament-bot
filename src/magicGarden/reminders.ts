@@ -36,10 +36,6 @@ export function sortItemsByShop(subscribers: ReminderSubscribers, soldItems: rea
   return new Map(sortedItems.map(({ name }) => [name, subscribers.get(name) ?? []]));
 }
 
-export function listItemsByRarity(soldItems: readonly SoldItem[], rarities: readonly string[]): ReminderSubscribers {
-  return new Map(soldItems.filter(({ rarity }) => rarities.includes(rarity)).map(({ name }) => [name, []]));
-}
-
 export function formatItemsByShop(
   subscribers: ReminderSubscribers,
   soldItems: readonly SoldItem[],

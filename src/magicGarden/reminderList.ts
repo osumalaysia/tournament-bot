@@ -2,7 +2,7 @@ import { DiscordAPIError, PermissionFlagsBits, RESTJSONErrorCodes, type Client, 
 import { logErrorToDiscord } from "../utils/errorLogger";
 import { fetchLastStockTimes, fetchSoldItems } from "./client";
 import { buildListDescription, buildListMessage, type ReminderListKind } from "./reminderMessages";
-import { listItemsByRarity, parseSubscribers, sortItemsByShop, type ReminderSubscribers } from "./reminders";
+import { parseSubscribers, sortItemsByShop, type ReminderSubscribers } from "./reminders";
 import type { LastStockTimes, SoldItem } from "./types";
 
 const MESSAGES_PER_PAGE = 100;
@@ -61,16 +61,11 @@ async function openList(client: Client<true>, channelId: string, kind: ReminderL
   }
 
   const soldItems = kind.hasFixedEntries ? [] : await fetchSoldItems();
-  const isListedByRarity = kind.listedRarities.length > 0;
-  const startingItems: ReminderSubscribers = isListedByRarity
-    ? listItemsByRarity(soldItems, kind.listedRarities)
-    : new Map(defaultItemNames.map((itemName) => [itemName, []]));
-  const emptyList = arrangeItems(kind, startingItems, soldItems);
+  const emptyList = arrangeItems(kind, new Map(defaultItemNames.map((itemName) => [itemName, []])), soldItems);
   const existingMessage = await findListMessage(channel, client.user.id, kind.title);
   if (existingMessage) {
     const savedSubscribers = parseSubscribers(existingMessage.embeds[0]?.description ?? "");
-    const keptSubscribers = kind.hasFixedEntries ? new Map([...emptyList, ...savedSubscribers]) : arrangeItems(kind, savedSubscribers, soldItems);
-    const subscribers = isListedByRarity ? emptyList : keptSubscribers;
+    const subscribers = kind.hasFixedEntries ? new Map([...emptyList, ...savedSubscribers]) : arrangeItems(kind, savedSubscribers, soldItems);
     return { channel, message: await existingMessage.edit(buildListMessage(kind, subscribers, soldItems)), subscribers, soldItems };
   }
   return { channel, message: await channel.send(buildListMessage(kind, emptyList, soldItems)), subscribers: emptyList, soldItems };
@@ -116,14 +111,8 @@ export function createReminderList(client: Client, channelId: string, kind: Remi
   async function refreshStockTimes(): Promise<void> {
     if (kind.hasFixedEntries || !loadedList || Date.now() < stockTimesDueAtMs) return;
     stockTimesDueAtMs = Date.now() + STOCK_TIMES_REFRESH_INTERVAL_MS;
-    const isListedByRarity = kind.listedRarities.length > 0;
-    const soldItems = isListedByRarity ? await fetchSoldItems() : loadedList.soldItems;
-    const listedItems = isListedByRarity ? listItemsByRarity(soldItems, kind.listedRarities) : loadedList.subscribers;
+    const { subscribers: listedItems, soldItems } = loadedList;
     lastStockTimes = await fetchLastStockTimes(soldItems.filter(({ name }) => listedItems.has(name)));
-    if (isListedByRarity) {
-      await pendingUpdate;
-      loadedList = { ...loadedList, soldItems, subscribers: arrangeItems(kind, listedItems, soldItems) };
-    }
     const { message, subscribers } = loadedList;
     const isUpToDate = message.embeds[0]?.description === buildListDescription(kind, subscribers, soldItems, lastStockTimes);
     if (!isUpToDate) await update((currentSubscribers) => currentSubscribers);

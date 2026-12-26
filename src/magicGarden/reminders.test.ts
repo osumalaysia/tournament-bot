@@ -1,6 +1,6 @@
 import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { formatItemsByShop, listItemsByRarity, parseSubscribers } from "./reminders";
+import { formatItemsByShop, parseSubscribers } from "./reminders";
 import type { SoldItem } from "./types";
 
 const LAST_STOCK_TIME_MS = 1_800_000_000_000;
@@ -10,12 +10,6 @@ const SOLD_ITEMS: readonly SoldItem[] = [
 ];
 const SUBSCRIBERS = new Map([["Starweaver Pod", ["123"]], ["Lemon Seed", []]]);
 const LAST_STOCK_TIMES = new Map([["Starweaver Pod", LAST_STOCK_TIME_MS]]);
-
-describe("listItemsByRarity", () => {
-  it("keeps only the listed rarities", () => {
-    assert.deepEqual(listItemsByRarity(SOLD_ITEMS, ["Divine"]), new Map([["Lemon Seed", []]]));
-  });
-});
 
 describe("formatItemsByShop", () => {
   it("shows the last stock time only for items that have one", () => {
