@@ -1,5 +1,6 @@
 import {
   MessageFlags,
+  roleMention,
   userMention,
   type BaseInteraction,
   type BaseMessageOptions,
@@ -10,7 +11,7 @@ import {
   type StringSelectMenuInteraction,
   type UserSelectMenuInteraction,
 } from "discord.js";
-import { CONFIG } from "../config";
+import { CONFIG, MAGIC_GARDEN } from "../config";
 import { logErrorToDiscord } from "../utils/errorLogger";
 import { fetchSoldItems } from "./client";
 import type { ReminderList } from "./reminderList";
@@ -18,12 +19,13 @@ import { CONTROLS, ITEM_NAME_FIELD_ID, ReminderListFullError, buildAddItemForm, 
 import { addItem, findMatchingItemNames, removeItems, setUserItems } from "./reminders";
 
 const MAX_SUGGESTIONS = 10;
-const OWNER_ONLY = `Only ${userMention(CONFIG.DEVELOPER_ID)} can do that.`;
+const EDITORS_ONLY = `Only ${userMention(CONFIG.DEVELOPER_ID)} and people with ${roleMention(MAGIC_GARDEN.MAGIC_GARDEN_ROLE_ID)} can do that.`;
 const LIST_FULL = "The list is full. Remove an item first.";
 const SAVE_FAILED = "Could not save that. Please try again.";
 
-function canManageList({ user }: BaseInteraction): boolean {
-  return user.id === CONFIG.DEVELOPER_ID;
+function canManageList(interaction: BaseInteraction): boolean {
+  if (interaction.user.id === CONFIG.DEVELOPER_ID) return true;
+  return interaction.inCachedGuild() && interaction.member.roles.cache.has(MAGIC_GARDEN.MAGIC_GARDEN_ROLE_ID);
 }
 
 function replyPrivately(interaction: ButtonInteraction | UserSelectMenuInteraction, content: string): Promise<unknown> {
@@ -37,7 +39,7 @@ async function openControl(interaction: ButtonInteraction | UserSelectMenuIntera
   const isForSelf = interaction.isUserSelectMenu() ? person?.id === interaction.user.id : control === CONTROLS.OWN_REMINDERS;
 
   if (!isForSelf && !canManageList(interaction)) {
-    await replyPrivately(interaction, OWNER_ONLY);
+    await replyPrivately(interaction, EDITORS_ONLY);
   } else if (!subscribers) {
     await replyPrivately(interaction, "The reminder list is still loading. Try again in a minute.");
   } else if (control === CONTROLS.ADD_ITEM) {
@@ -57,13 +59,13 @@ async function saveMenuChoice(interaction: StringSelectMenuInteraction, reminder
   const chosenItemNames = interaction.values;
   const control = interaction.customId.slice(reminderList.kind.idPrefix.length);
   if (control.startsWith(CONTROLS.REMOVE_MENU_PREFIX)) {
-    if (!canManageList(interaction)) return { content: OWNER_ONLY };
+    if (!canManageList(interaction)) return { content: EDITORS_ONLY };
     await reminderList.update((subscribers) => removeItems(subscribers, chosenItemNames));
     return { content: `Removed ${chosenItemNames.join(", ")}.` };
   }
 
   const [userId = ""] = control.slice(CONTROLS.ITEM_MENU_PREFIX.length).split(":");
-  if (userId !== interaction.user.id && !canManageList(interaction)) return { content: OWNER_ONLY };
+  if (userId !== interaction.user.id && !canManageList(interaction)) return { content: EDITORS_ONLY };
   const changedItemNames = interaction.component.options
     .filter(({ value, default: wasTicked = false }) => wasTicked !== chosenItemNames.includes(value))
     .map(({ value }) => value);
@@ -74,7 +76,7 @@ async function saveMenuChoice(interaction: StringSelectMenuInteraction, reminder
 }
 
 async function saveNewItem(interaction: ModalSubmitInteraction, reminderList: ReminderList): Promise<string> {
-  if (!canManageList(interaction)) return OWNER_ONLY;
+  if (!canManageList(interaction)) return EDITORS_ONLY;
   const soldItemNames = (await fetchSoldItems()).map(({ name }) => name);
   const matches = findMatchingItemNames(soldItemNames, interaction.fields.getTextInputValue(ITEM_NAME_FIELD_ID));
   const [itemName] = matches;

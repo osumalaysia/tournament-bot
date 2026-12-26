@@ -43,7 +43,7 @@ export const WEATHER_LIST: ReminderListKind = {
 };
 export const ROLE_PING_LIST: ReminderListKind = {
   title: "Magic Garden role pings",
-  intro: `Everything here pings ${roleMention(MAGIC_GARDEN.RARE_ITEM_ROLE_ID)} when it is in stock. Times show when each item was last in stock.`,
+  intro: `Everything here pings ${roleMention(MAGIC_GARDEN.MAGIC_GARDEN_ROLE_ID)} when it is in stock. Times show when each item was last in stock.`,
   menuPlaceholder: "Choose items",
   idPrefix: "garden-role-pings:",
   hasFixedEntries: false,
