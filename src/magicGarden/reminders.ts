@@ -1,6 +1,6 @@
 import { userMention } from "discord.js";
-import { rankRarity } from "./embeds";
-import type { SoldItem } from "./types";
+import { formatRelativeTime, rankRarity } from "./embeds";
+import type { LastStockTimes, SoldItem } from "./types";
 
 const NOBODY_TEXT = "Nobody yet";
 const SHOP_NAMES_IN_ORDER = ["Seed", "Egg", "Tool", "Decor", "Dawn", "Amber", "Snow", "Thunder", "Rain", "Spooky"];
@@ -25,7 +25,7 @@ function rankShop(shopName: string): number {
 }
 
 function findSoldItem(soldItems: readonly SoldItem[], itemName: string): SoldItem {
-  return soldItems.find(({ name }) => name === itemName) ?? { name: itemName, shopName: "Other", rarity: "Other" };
+  return soldItems.find(({ name }) => name === itemName) ?? { itemId: itemName, name: itemName, shopName: "Other", rarity: "Other" };
 }
 
 export function sortItemsByShop(subscribers: ReminderSubscribers, soldItems: readonly SoldItem[]): ReminderSubscribers {
@@ -36,12 +36,23 @@ export function sortItemsByShop(subscribers: ReminderSubscribers, soldItems: rea
   return new Map(sortedItems.map(({ name }) => [name, subscribers.get(name) ?? []]));
 }
 
-export function formatItemsByShop(subscribers: ReminderSubscribers, soldItems: readonly SoldItem[], shouldShowPeople: boolean): string {
+export function listItemsByRarity(soldItems: readonly SoldItem[], rarities: readonly string[]): ReminderSubscribers {
+  return new Map(soldItems.filter(({ rarity }) => rarities.includes(rarity)).map(({ name }) => [name, []]));
+}
+
+export function formatItemsByShop(
+  subscribers: ReminderSubscribers,
+  soldItems: readonly SoldItem[],
+  shouldShowPeople: boolean,
+  lastStockTimes: LastStockTimes,
+): string {
   const itemLinesByShop = new Map<string, string[]>();
   for (const [itemName, userIds] of subscribers) {
     const { shopName, rarity } = findSoldItem(soldItems, itemName);
     const peopleText = shouldShowPeople ? `: ${formatPeople(userIds)}` : "";
-    itemLinesByShop.set(shopName, [...(itemLinesByShop.get(shopName) ?? []), `**${itemName}** - ${rarity}${peopleText}`]);
+    const lastStockTimeMs = lastStockTimes.get(itemName);
+    const stockTimeText = lastStockTimeMs === undefined ? "" : ` - ${formatRelativeTime(lastStockTimeMs)}`;
+    itemLinesByShop.set(shopName, [...(itemLinesByShop.get(shopName) ?? []), `**${itemName}** - ${rarity}${stockTimeText}${peopleText}`]);
   }
   return [...itemLinesByShop].map(([shopName, itemLines]) => [`__${shopName} shop__`, ...itemLines].join("\n")).join("\n\n");
 }

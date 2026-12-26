@@ -4,7 +4,7 @@ import { assertLiveDataIsFresh, fetchItemCatalog, fetchLiveSnapshot, fetchPrevio
 import { buildRareItemEmbed, buildShopOpeningEmbed, buildWeatherEmbed } from "./embeds";
 import { startReminderControls } from "./reminderControls";
 import { createReminderList, type ReminderList } from "./reminderList";
-import { ITEM_LIST, ROLE_PING_LIST, WEATHER_LIST } from "./reminderMessages";
+import { ITEM_LIST, RARE_ITEM_LIST, ROLE_PING_LIST, WEATHER_LIST } from "./reminderMessages";
 import { findOpenShopNames, findRareItems, getNextCheckDelayMs, hasRotated } from "./rotation";
 import type { LiveSnapshot, ItemCatalog, OpenShop, RareItem, Shop, WeatherDetails } from "./types";
 
@@ -245,6 +245,7 @@ export function startMagicGardenWatcher(client: Client, options: MagicGardenWatc
   const reminderList = createReminderList(client, options.reminderChannelId, ITEM_LIST, options.defaultReminderItems);
   const weatherReminderList = createReminderList(client, options.reminderChannelId, WEATHER_LIST, options.weatherNames);
   const rolePingList = createReminderList(client, options.reminderChannelId, ROLE_PING_LIST, options.defaultRolePingItems);
+  const rareItemList = createReminderList(client, options.reminderChannelId, RARE_ITEM_LIST, []);
   startReminderControls(client, reminderList);
   startReminderControls(client, weatherReminderList);
   startReminderControls(client, rolePingList);
@@ -255,7 +256,11 @@ export function startMagicGardenWatcher(client: Client, options: MagicGardenWatc
       await runStep(state, "reminder list", () => reminderList.load());
       await runStep(state, "weather reminder list", () => weatherReminderList.load());
       await runStep(state, "role ping list", () => rolePingList.load());
+      await runStep(state, "rare item list", () => rareItemList.load());
       await runStep(state, "snapshot", async () => runAlertSteps(context, await fetchLiveSnapshot()));
+      void runStep(state, "reminder list stock times", () => reminderList.refreshStockTimes());
+      void runStep(state, "role ping list stock times", () => rolePingList.refreshStockTimes());
+      void runStep(state, "rare item list stock times", () => rareItemList.refreshStockTimes());
     } finally {
       setTimeout(() => void poll(), getNextCheckDelayMs(Date.now(), options.intervalMs));
     }

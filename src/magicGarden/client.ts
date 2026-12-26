@@ -1,5 +1,5 @@
 import { MAGIC_GARDEN } from "../config";
-import type { LiveSnapshot, ItemCatalog, ItemDetails, Mutation, Shop, ShopItem, SoldItem, WeatherDetails } from "./types";
+import type { LiveSnapshot, ItemCatalog, ItemDetails, LastStockTimes, Mutation, Shop, ShopItem, SoldItem, WeatherDetails } from "./types";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const STOCK_HISTORY_START = "2025-07-01";
@@ -85,14 +85,14 @@ export async function fetchItemCatalog(): Promise<ItemCatalog> {
   return catalog;
 }
 
-function parseSoldItem(value: unknown): SoldItem[] {
+function parseSoldItem(itemId: string, value: unknown): SoldItem[] {
   if (!isRecord(value) || typeof value.name !== "string" || !Array.isArray(value.eligibleShops)) return [];
   const shopName = readString(value.eligibleShops[0]);
-  return shopName === null ? [] : [{ name: value.name, shopName, rarity: readString(value.rarity) ?? "Other" }];
+  return shopName === null ? [] : [{ itemId, name: value.name, shopName, rarity: readString(value.rarity) ?? "Other" }];
 }
 
 export async function fetchSoldItems(): Promise<SoldItem[]> {
-  return (await fetchItemEntries()).flatMap(([, item]) => parseSoldItem(item));
+  return (await fetchItemEntries()).flatMap(([itemId, item]) => parseSoldItem(itemId, item));
 }
 
 export async function assertLiveDataIsFresh(): Promise<void> {
@@ -107,6 +107,25 @@ export async function fetchPreviousStockTimeMs(shopName: string, itemName: strin
   const currentRestockStartMs = Date.now() - CURRENT_RESTOCK_WINDOW_MS;
   const stockTimesMs = events.filter(isRecord).flatMap(({ restocked_at: restockedAtMs }) => (typeof restockedAtMs === "number" ? [restockedAtMs] : []));
   return stockTimesMs.find((stockTimeMs) => stockTimeMs < currentRestockStartMs) ?? null;
+}
+
+async function fetchShopLastStockTimes(shopName: string, soldItems: readonly SoldItem[]): Promise<[string, number][]> {
+  const query = new URLSearchParams({ shop: shopName.toLowerCase(), from: STOCK_HISTORY_START });
+  const { items } = await fetchJson(`/stats/items?${query}`);
+  if (!Array.isArray(items)) throw new Error(`Magic Garden API has no stock history for the ${shopName} shop`);
+  const shopStats = items.filter(isRecord);
+  return soldItems
+    .filter((soldItem) => soldItem.shopName === shopName)
+    .flatMap(({ itemId, name }): [string, number][] => {
+      const lastSeenMs = shopStats.find(({ item_id: statsItemId }) => statsItemId === itemId)?.last_seen;
+      return typeof lastSeenMs === "number" ? [[name, lastSeenMs]] : [];
+    });
+}
+
+export async function fetchLastStockTimes(soldItems: readonly SoldItem[]): Promise<LastStockTimes> {
+  const shopNames = [...new Set(soldItems.map(({ shopName }) => shopName))];
+  const shopStockTimes = await Promise.all(shopNames.map((shopName) => fetchShopLastStockTimes(shopName, soldItems)));
+  return new Map(shopStockTimes.flat());
 }
 
 function parseMutation(mutationId: string, value: unknown): Mutation {

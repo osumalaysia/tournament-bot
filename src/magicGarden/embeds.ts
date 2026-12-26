@@ -13,7 +13,7 @@ interface StockedItem {
   details: ItemDetails | undefined;
 }
 
-function formatRelativeTime(timestampMs: number): string {
+export function formatRelativeTime(timestampMs: number): string {
   return time(Math.floor(timestampMs / 1000), TimestampStyles.RelativeTime);
 }
 

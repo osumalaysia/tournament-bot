@@ -14,7 +14,7 @@ import {
 } from "discord.js";
 import { MAGIC_GARDEN } from "../config";
 import { formatItemsByShop, formatSubscribers, type ReminderSubscribers } from "./reminders";
-import type { SoldItem } from "./types";
+import type { LastStockTimes, SoldItem } from "./types";
 
 export interface ReminderListKind {
   title: string;
@@ -23,15 +23,17 @@ export interface ReminderListKind {
   idPrefix: string;
   hasFixedEntries: boolean;
   hasPeople: boolean;
+  listedRarities: readonly string[];
 }
 
 export const ITEM_LIST: ReminderListKind = {
   title: "Magic Garden reminders",
-  intro: "Pick items to get pinged when they are in stock.",
+  intro: "Pick items to get pinged when they are in stock. Times show when each item was last in stock.",
   menuPlaceholder: "Choose items",
   idPrefix: "garden-reminders:",
   hasFixedEntries: false,
   hasPeople: true,
+  listedRarities: [],
 };
 export const WEATHER_LIST: ReminderListKind = {
   title: "Magic Garden weather reminders",
@@ -40,14 +42,25 @@ export const WEATHER_LIST: ReminderListKind = {
   idPrefix: "garden-weather:",
   hasFixedEntries: true,
   hasPeople: true,
+  listedRarities: [],
 };
 export const ROLE_PING_LIST: ReminderListKind = {
   title: "Magic Garden role pings",
-  intro: `Everything here pings ${roleMention(MAGIC_GARDEN.RARE_ITEM_ROLE_ID)} when it is in stock.`,
+  intro: `Everything here pings ${roleMention(MAGIC_GARDEN.RARE_ITEM_ROLE_ID)} when it is in stock. Times show when each item was last in stock.`,
   menuPlaceholder: "Choose items",
   idPrefix: "garden-role-pings:",
   hasFixedEntries: false,
   hasPeople: false,
+  listedRarities: [],
+};
+export const RARE_ITEM_LIST: ReminderListKind = {
+  title: "Magic Garden rare items",
+  intro: "Every Celestial, Divine and Mythic item. Times show when each item was last in stock.",
+  menuPlaceholder: "Choose items",
+  idPrefix: "garden-rare-items:",
+  hasFixedEntries: false,
+  hasPeople: false,
+  listedRarities: MAGIC_GARDEN.LISTED_RARITIES,
 };
 export const ITEM_NAME_FIELD_ID = "item-name";
 export const CONTROLS = {
@@ -80,14 +93,33 @@ function buildMenuRows(
   });
 }
 
-export function buildListMessage(kind: ReminderListKind, subscribers: ReminderSubscribers, soldItems: readonly SoldItem[]): BaseMessageOptions {
-  if (subscribers.size > MAX_OPTIONS_PER_MENU * MAX_MENUS_PER_MESSAGE) throw new ReminderListFullError("Reminder list has more items than its menus can show");
-  const description = `${kind.intro}\n\n${kind.hasFixedEntries ? formatSubscribers(subscribers) : formatItemsByShop(subscribers, soldItems, kind.hasPeople)}`;
+export function buildListDescription(
+  kind: ReminderListKind,
+  subscribers: ReminderSubscribers,
+  soldItems: readonly SoldItem[],
+  lastStockTimes: LastStockTimes,
+): string {
+  const buildText = (shownStockTimes: LastStockTimes): string =>
+    `${kind.intro}\n\n${kind.hasFixedEntries ? formatSubscribers(subscribers) : formatItemsByShop(subscribers, soldItems, kind.hasPeople, shownStockTimes)}`;
+  const textWithTimes = buildText(lastStockTimes);
+  return textWithTimes.length > MAX_DESCRIPTION_LENGTH ? buildText(new Map()) : textWithTimes;
+}
+
+export function buildListMessage(
+  kind: ReminderListKind,
+  subscribers: ReminderSubscribers,
+  soldItems: readonly SoldItem[],
+  lastStockTimes: LastStockTimes = new Map(),
+): BaseMessageOptions {
+  const hasControls = kind.listedRarities.length === 0;
+  if (hasControls && subscribers.size > MAX_OPTIONS_PER_MENU * MAX_MENUS_PER_MESSAGE) throw new ReminderListFullError("Reminder list has more items than its menus can show");
+  const description = buildListDescription(kind, subscribers, soldItems, lastStockTimes);
   if (description.length > MAX_DESCRIPTION_LENGTH) throw new ReminderListFullError("Reminder list text is over the Discord limit");
   const embed = new EmbedBuilder()
     .setColor(LIST_COLOR)
     .setTitle(kind.title)
     .setDescription(description);
+  if (!hasControls) return { embeds: [embed], components: [] };
   const ownRemindersButton = new ButtonBuilder().setCustomId(`${kind.idPrefix}${CONTROLS.OWN_REMINDERS}`).setLabel("My reminders").setStyle(ButtonStyle.Primary);
   const editButtons = [
     new ButtonBuilder().setCustomId(`${kind.idPrefix}${CONTROLS.ADD_ITEM}`).setLabel("Add item").setStyle(ButtonStyle.Secondary),

@@ -29,10 +29,13 @@ export interface ItemDetails {
 }
 
 export interface SoldItem {
+  itemId: string;
   name: string;
   shopName: string;
   rarity: string;
 }
+
+export type LastStockTimes = ReadonlyMap<string, number>;
 
 export type ItemCatalog = ReadonlyMap<string, ItemDetails>;
 

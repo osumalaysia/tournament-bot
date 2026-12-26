@@ -42,6 +42,7 @@ export const MAGIC_GARDEN = {
   ALERT_CHANNEL_ID: "1586233001287753920",
   RARE_ITEM_ROLE_ID: "1586038038277128192",
   RARE_RARITIES: ["Divine", "Celestial"] as string[],
+  LISTED_RARITIES: ["Celestial", "Divine", "Mythic"] as string[],
   RARE_EGG_NAMES: ["MythicalEgg", "FrostlightEgg"] as string[],
   REMINDER_CHANNEL_ID: "1586054641970319430",
   DEFAULT_REMINDER_ITEMS: [
