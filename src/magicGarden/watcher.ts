@@ -250,14 +250,26 @@ export function startMagicGardenWatcher(client: Client, options: MagicGardenWatc
   startReminderControls(client, rolePingList);
   const context: WatcherContext = { client, options, reminderList, weatherReminderList, rolePingList, state };
 
+  let isRefreshingStockTimes = false;
+
+  async function refreshListStockTimes(): Promise<void> {
+    if (isRefreshingStockTimes) return;
+    isRefreshingStockTimes = true;
+    try {
+      await runStep(state, "reminder list stock times", () => reminderList.refreshStockTimes());
+      await runStep(state, "role ping list stock times", () => rolePingList.refreshStockTimes());
+    } finally {
+      isRefreshingStockTimes = false;
+    }
+  }
+
   async function poll(): Promise<void> {
     try {
       await runStep(state, "reminder list", () => reminderList.load());
       await runStep(state, "weather reminder list", () => weatherReminderList.load());
       await runStep(state, "role ping list", () => rolePingList.load());
       await runStep(state, "snapshot", async () => runAlertSteps(context, await fetchLiveSnapshot()));
-      void runStep(state, "reminder list stock times", () => reminderList.refreshStockTimes());
-      void runStep(state, "role ping list stock times", () => rolePingList.refreshStockTimes());
+      void refreshListStockTimes();
     } finally {
       setTimeout(() => void poll(), getNextCheckDelayMs(Date.now(), options.intervalMs));
     }

@@ -124,8 +124,12 @@ async function fetchShopLastStockTimes(shopName: string, soldItems: readonly Sol
 
 export async function fetchLastStockTimes(soldItems: readonly SoldItem[]): Promise<LastStockTimes> {
   const shopNames = [...new Set(soldItems.map(({ shopName }) => shopName))];
-  const shopStockTimes = await Promise.all(shopNames.map((shopName) => fetchShopLastStockTimes(shopName, soldItems)));
-  return new Map(shopStockTimes.flat());
+  const lastStockTimes = new Map<string, number>();
+  // The API scans the full history per request, so parallel requests slow each other past the timeout.
+  for (const shopName of shopNames) {
+    for (const [itemName, lastSeenMs] of await fetchShopLastStockTimes(shopName, soldItems)) lastStockTimes.set(itemName, lastSeenMs);
+  }
+  return lastStockTimes;
 }
 
 function parseMutation(mutationId: string, value: unknown): Mutation {
